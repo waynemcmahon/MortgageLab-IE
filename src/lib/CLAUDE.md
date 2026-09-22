@@ -7,7 +7,7 @@ Business logic layer. Components should be thin - move pure JS functions here.
 | Directory    | What goes here                                                           |
 | ------------ | ------------------------------------------------------------------------ |
 | utils/       | Pure helper functions (currency formatting, date transforms, borrowing calcs) |
-| mortgage/    | Financial math (payments, APRC, overpayments, breakeven, simulation, self-build) |
+| mortgage/    | Financial math (payments, APRC, overpayments, breakeven, simulation, self-build, running costs, purchase costs, strategy) |
 | stores/      | Nanostores state management                                              |
 | schemas/     | Zod validation schemas (source of truth for types)                       |
 | constants/   | Business rules (Central Bank limits, BER ratings)                        |
@@ -52,6 +52,38 @@ Self-build mortgages have staged drawdowns. Key concepts:
 - Balance increases during construction as drawdowns occur
 - `constructionRepaymentType`: "interest_only" or "interest_and_capital"
 - "Maximize Overpayment" starts after final drawdown (avoids allowance issues on partial balance)
+
+### Scenario Analysis Modules
+
+Four modules support whole-purchase analysis, driven by a scenario file
+(`schemas/scenario.ts`) rather than the simulate store. They are **unit-agnostic**:
+pass euros and you get euros back. Rates are percentages, so `3.6` means 3.6%.
+
+| File                     | Key exports                                                                 |
+| ------------------------ | --------------------------------------------------------------------------- |
+| `running-costs.ts`       | `projectRunningCosts()`, `calculateOwnershipCost()`, `calculateAffordabilityHeadroom()`, `summariseByCategory()` |
+| `purchase-costs.ts`      | `calculateCashToClose()`, `assessCashBuffer()`, `calculateContingencyExposure()`, `findMaxAffordablePrice()` |
+| `overpayment-strategy.ts`| `amortise()`, `solveMonthlyOverpaymentForLtv()`, `findLtvCrossingMonth()`     |
+| `strategy.ts`            | `calculateProductCost()`, `assessProductRobustness()`, `analyseSwitch()`, `calculateGreenUpgradePayback()` |
+
+Gotchas:
+
+- `amortise()` caps overpayments at the fee-free allowance by default. Pass
+  `respectAllowance: false` to apply the full amount and report the excess in
+  `totalOverAllowance` instead. A report that quotes the requested overpayment
+  without checking what was actually applied will overstate the plan.
+- The allowance resets on **mortgage** years (12-month blocks from month 1), not
+  calendar years. `mortgage/overpayments.ts` uses calendar years - the two are
+  not interchangeable.
+- `solveMonthlyOverpaymentForLtv()` treats `maxMonthlyOverpayment` as a hard
+  budget ceiling when supplied, and reports `reachable: false` past it. Omit it
+  and the solver grows its own bound until the target is met.
+- `overpaymentEffect: "reduceTerm"` (the default) keeps the payment and shortens
+  the mortgage; `"reducePayment"` keeps the end date and lowers the payment. The
+  first always costs less interest.
+- `assessProductRobustness()` applies each rate shock for the whole remaining
+  term, which structurally favours the longest fix. Use it to rank products at
+  equal fix length, not to pick a fix length.
 
 ## Utils Overview
 
@@ -101,7 +133,7 @@ Unit tests live in `__tests__/` directories alongside source files. Run with `bu
 
 | Directory             | What's tested                                            |
 |-----------------------|----------------------------------------------------------|
-| mortgage/__tests__/   | payments, aprc, breakeven, overpayments, simulation      |
+| mortgage/__tests__/   | payments, aprc, breakeven, overpayments, simulation, running-costs, purchase-costs, overpayment-strategy, strategy |
 | utils/__tests__/      | currency, date, term, fees, borrowing, cn, path          |
 | share/__tests__/      | URL compression (common, custom-rates, custom-perks)     |
 | stores/simulate/__tests__/ | simulate-compare validation and state                |

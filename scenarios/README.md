@@ -1,0 +1,71 @@
+# Scenarios
+
+A scenario file describes one property purchase end to end: price, borrowing,
+cash, one-off costs, running costs and the products on the table. The analysis
+script turns it into a report.
+
+```bash
+bun run scenario scenarios/my-house.local.json
+```
+
+## Privacy
+
+**Scenario files hold real salary, savings and address data. They must not be
+committed.**
+
+`.gitignore` covers the two paths that carry personal data:
+
+| Pattern                 | What it holds                     |
+| ----------------------- | --------------------------------- |
+| `scenarios/*.local.json` | Your scenario files              |
+| `scenarios/reports/`    | Generated reports                 |
+
+So name your own files `<something>.local.json` — anything else in this
+directory **will** be committed. Only `example.json`, which is fictional, is
+tracked.
+
+Check before you push:
+
+```bash
+git status --short scenarios/
+```
+
+## Writing a scenario
+
+Copy `example.json` and edit it. The schema is
+`src/lib/schemas/scenario.ts`; the script validates against it and reports
+what is wrong rather than producing a misleading report.
+
+All amounts are in **euros**. Rates are percentages, so `3.6` means 3.6%.
+
+### Fields worth understanding
+
+| Field                            | Why it matters                                                                 |
+| -------------------------------- | ------------------------------------------------------------------------------ |
+| `property.valuations`            | Lenders advance on the lower of price and valuation. List every plausible value — LTV targets move a lot between them. |
+| `property.priceScenarios`        | Extra prices to run the whole analysis against.                                 |
+| `borrowing.borrowingCap`         | The lender's hard limit. Above the price where this binds, every extra euro comes out of cash. |
+| `borrowing.switchingLtvPercent`  | The LTV a new lender needs before it will refinance you. The overpayment target. |
+| `cash.minimumBuffer`             | Any plan that drops post-closing cash below this is reported as failed.         |
+| `products[].overpaymentAllowance` | Fee-free overpayment per year. Getting this wrong changes the whole strategy — confirm it with the lender in writing. |
+| `products[].available`           | Set `false` for lenders that have declined or won't lend on the property. They stay in the report as a reference point. |
+| `postPurchaseWorks[].likelihood` | 0-1. Weights the expected-cost total; `1` counts as planned spend.               |
+| `runningCosts[].inflationRate`   | Per-item annual inflation. Energy usually deserves a higher rate than the default. |
+
+### Ranges
+
+`amount` is the low end and `amountHigh` the high end of a quoted range. The
+report shows both, so a €8,000-€18,000 septic tank is carried as a range
+rather than a single invented number.
+
+## What the report answers
+
+- Monthly cost and total repayable for every product, at each term and price
+- Which fix length holds up best across the rate shocks in `assumptions`
+- The overpayment needed to reach the switching LTV by year 3, 5 and 7, under
+  every valuation, flagged when it breaches the fee-free allowance or the cash
+  buffer
+- Overpaying from month one versus holding cash first
+- Payback on a BER upgrade, counting both the rate cut and the energy saving
+- What switching at the target LTV is worth
+- The price at which the cash buffer or the borrowing cap gives way

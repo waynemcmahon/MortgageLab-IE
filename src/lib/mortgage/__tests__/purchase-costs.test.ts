@@ -1,0 +1,241 @@
+import { describe, expect, it } from "vitest";
+import {
+    assessCashBuffer,
+    calculateCashToClose,
+    calculateClosingCosts,
+    calculateContingencyExposure,
+    findMaxAffordablePrice,
+} from "@/lib/mortgage/purchase-costs";
+import type { Contingency, CostItem } from "@/lib/schemas/scenario";
+
+const closingItems: CostItem[] = [
+    { id: "solicitor", label: "Solicitor", amount: 3000, frequency: "once" },
+    {
+        id: "survey",
+        label: "Structural survey",
+        amount: 650,
+        amountHigh: 800,
+        frequency: "once",
+    },
+    {
+        id: "valuation",
+        label: "Bank valuation",
+        amount: 185,
+        frequency: "once",
+    },
+];
+
+describe("calculateClosingCosts", () => {
+    it("prepends stamp duty at 1% below €1m", () => {
+        const costs = calculateClosingCosts(330_000, closingItems);
+
+        expect(costs.lines[0].id).toBe("stamp-duty");
+        expect(costs.lines[0].low).toBe(3300);
+    });
+
+    it("totals the low and high ends of quoted ranges", () => {
+        const costs = calculateClosingCosts(330_000, closingItems);
+
+        expect(costs.low).toBe(3300 + 3000 + 650 + 185);
+        expect(costs.high).toBe(3300 + 3000 + 800 + 185);
+    });
+
+    it("works with no extra items", () => {
+        const costs = calculateClosingCosts(330_000, []);
+
+        expect(costs.low).toBe(3300);
+        expect(costs.lines).toHaveLength(1);
+    });
+});
+
+describe("calculateCashToClose", () => {
+    it("adds the deposit to the closing costs", () => {
+        const closingCosts = calculateClosingCosts(330_000, closingItems);
+        const cash = calculateCashToClose({
+            purchasePrice: 330_000,
+            loanAmount: 297_000,
+            closingCosts,
+        });
+
+        expect(cash.deposit).toBe(33_000);
+        expect(cash.low).toBe(33_000 + closingCosts.low);
+        expect(cash.high).toBe(33_000 + closingCosts.high);
+    });
+
+    it("grows the deposit when the loan is capped below max LTV", () => {
+        const closingCosts = calculateClosingCosts(380_000, []);
+        const cash = calculateCashToClose({
+            purchasePrice: 380_000,
+            loanAmount: 330_000,
+            closingCosts,
+        });
+
+        expect(cash.deposit).toBe(50_000);
+    });
+
+    it("never returns a negative deposit", () => {
+        const cash = calculateCashToClose({
+            purchasePrice: 100_000,
+            loanAmount: 150_000,
+            closingCosts: calculateClosingCosts(100_000, []),
+        });
+
+        expect(cash.deposit).toBe(0);
+    });
+});
+
+describe("calculateContingencyExposure", () => {
+    const works: Contingency[] = [
+        {
+            id: "kitchen",
+            label: "Kitchen removal",
+            amount: 2000,
+            frequency: "once",
+            likelihood: 1,
+        },
+        {
+            id: "septic",
+            label: "Septic tank",
+            amount: 8000,
+            amountHigh: 18_000,
+            frequency: "once",
+            likelihood: 0.5,
+        },
+    ];
+
+    it("counts only certain items as planned spend", () => {
+        expect(calculateContingencyExposure(works).planned).toBe(2000);
+    });
+
+    it("weights the expected total by likelihood", () => {
+        // 2000 + 0.5 * midpoint(8000, 18000)
+        expect(calculateContingencyExposure(works).expected).toBe(2000 + 6500);
+    });
+
+    it("takes the high end of every item for the worst case", () => {
+        expect(calculateContingencyExposure(works).worstCase).toBe(20_000);
+    });
+
+    it("returns zeros for no works", () => {
+        expect(calculateContingencyExposure([])).toEqual({
+            planned: 0,
+            expected: 0,
+            worstCase: 0,
+        });
+    });
+});
+
+describe("assessCashBuffer", () => {
+    it("passes when cash covers everything plus the buffer", () => {
+        const result = assessCashBuffer({
+            cashAvailable: 60_000,
+            cashToClose: 40_135,
+            postPurchaseWorks: 2400,
+            minimumBuffer: 15_000,
+        });
+
+        expect(result.passes).toBe(true);
+        expect(result.remaining).toBe(17_465);
+        expect(result.surplus).toBe(2465);
+    });
+
+    it("fails when the buffer is breached", () => {
+        const result = assessCashBuffer({
+            cashAvailable: 60_000,
+            cashToClose: 53_000,
+            postPurchaseWorks: 10_000,
+            minimumBuffer: 15_000,
+        });
+
+        expect(result.passes).toBe(false);
+        expect(result.surplus).toBeLessThan(0);
+    });
+
+    it("says how long a shortfall takes to save back", () => {
+        const result = assessCashBuffer({
+            cashAvailable: 60_000,
+            cashToClose: 55_000,
+            postPurchaseWorks: 5000,
+            minimumBuffer: 15_000,
+            monthlySaving: 1500,
+        });
+
+        expect(result.monthsToRestore).toBe(10);
+    });
+
+    it("reports zero months to restore when it already passes", () => {
+        const result = assessCashBuffer({
+            cashAvailable: 60_000,
+            cashToClose: 20_000,
+            postPurchaseWorks: 0,
+            minimumBuffer: 15_000,
+            monthlySaving: 1500,
+        });
+
+        expect(result.monthsToRestore).toBe(0);
+    });
+});
+
+describe("findMaxAffordablePrice", () => {
+    it("stops before the buffer is breached", () => {
+        const result = findMaxAffordablePrice({
+            cashAvailable: 60_000,
+            minimumBuffer: 15_000,
+            borrowingCap: 330_000,
+            maxLtvPercent: 90,
+            fixedClosingCosts: 4000,
+            postPurchaseWorks: 2400,
+        });
+
+        expect(result.maxPrice).toBeGreaterThan(0);
+        expect(result.bufferAtMaxPrice).toBeGreaterThanOrEqual(15_000);
+    });
+
+    it("names the binding constraint", () => {
+        const result = findMaxAffordablePrice({
+            cashAvailable: 60_000,
+            minimumBuffer: 15_000,
+            borrowingCap: 330_000,
+            maxLtvPercent: 90,
+            fixedClosingCosts: 4000,
+            postPurchaseWorks: 2400,
+        });
+
+        expect(["buffer", "borrowing-cap", "both"]).toContain(
+            result.bindingConstraint,
+        );
+    });
+
+    it("lets a bigger cash pile buy a more expensive house", () => {
+        const base = {
+            minimumBuffer: 15_000,
+            borrowingCap: 330_000,
+            maxLtvPercent: 90,
+            fixedClosingCosts: 4000,
+            postPurchaseWorks: 0,
+        };
+        const modest = findMaxAffordablePrice({
+            ...base,
+            cashAvailable: 60_000,
+        });
+        const rich = findMaxAffordablePrice({
+            ...base,
+            cashAvailable: 120_000,
+        });
+
+        expect(rich.maxPrice).toBeGreaterThan(modest.maxPrice);
+    });
+
+    it("caps the loan at the borrowing cap", () => {
+        const result = findMaxAffordablePrice({
+            cashAvailable: 200_000,
+            minimumBuffer: 15_000,
+            borrowingCap: 330_000,
+            maxLtvPercent: 90,
+            fixedClosingCosts: 4000,
+            postPurchaseWorks: 0,
+        });
+
+        expect(result.loanAtMaxPrice).toBeLessThanOrEqual(330_000);
+    });
+});

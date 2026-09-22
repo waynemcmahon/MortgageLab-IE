@@ -1,0 +1,142 @@
+{
+    "label": "Example purchase analysis",
+    "asOf": "2026-09-01",
+    "property": {
+        "label": "12 Example Terrace, Sampletown",
+        "purchasePrice": 300000,
+        "priceScenarios": [
+            { "label": "Mid", "price": 320000 },
+            { "label": "Upper", "price": 345000 }
+        ],
+        "valuations": [280000, 300000],
+        "ber": "D1",
+        "targetBer": "B3",
+        "floorAreaSqm": 110
+    },
+    "borrowing": {
+        "borrowingCap": 300000,
+        "maxLtvPercent": 90,
+        "termYearsOptions": [30, 35],
+        "switchingLtvPercent": 80
+    },
+    "cash": {
+        "available": 55000,
+        "minimumBuffer": 12000,
+        "monthlySavingCapacityLow": 800,
+        "monthlySavingCapacityHigh": 1500,
+        "netMonthlyIncome": 5800
+    },
+    "closingCosts": [
+        {
+            "id": "solicitor",
+            "label": "Solicitor",
+            "amount": 3000,
+            "frequency": "once"
+        },
+        {
+            "id": "survey",
+            "label": "Structural survey",
+            "amount": 500,
+            "amountHigh": 700,
+            "frequency": "once"
+        },
+        {
+            "id": "valuation",
+            "label": "Bank valuation",
+            "amount": 185,
+            "frequency": "once"
+        }
+    ],
+    "postPurchaseWorks": [
+        {
+            "id": "decorating",
+            "label": "Decorating",
+            "amount": 3000,
+            "frequency": "once",
+            "likelihood": 1
+        },
+        {
+            "id": "boiler",
+            "label": "Boiler replacement",
+            "amount": 3000,
+            "amountHigh": 5000,
+            "frequency": "once",
+            "likelihood": 0.4
+        }
+    ],
+    "runningCosts": [
+        {
+            "id": "energy",
+            "label": "Heating and electricity",
+            "amount": 220,
+            "frequency": "monthly",
+            "category": "energy",
+            "inflationRate": 4
+        },
+        {
+            "id": "insurance",
+            "label": "Home insurance",
+            "amount": 900,
+            "frequency": "annual",
+            "category": "insurance"
+        },
+        {
+            "id": "life-cover",
+            "label": "Mortgage protection",
+            "amount": 30,
+            "frequency": "monthly",
+            "category": "protection"
+        },
+        {
+            "id": "lpt",
+            "label": "Local Property Tax",
+            "amount": 25,
+            "frequency": "monthly",
+            "category": "tax"
+        },
+        {
+            "id": "maintenance",
+            "label": "Maintenance sinking fund",
+            "amount": 250,
+            "frequency": "monthly",
+            "category": "maintenance"
+        }
+    ],
+    "products": [
+        {
+            "id": "example-4yr-fixed",
+            "lender": "Example Bank",
+            "name": "4 Year Fixed",
+            "rate": 3.6,
+            "followOnRate": 4.15,
+            "fixedTermYears": 4,
+            "overpaymentAllowance": { "type": "flat", "amount": 5000 },
+            "available": true
+        },
+        {
+            "id": "example-variable",
+            "lender": "Example Bank",
+            "name": "Variable Rate",
+            "rate": 4.15,
+            "overpaymentAllowance": { "type": "unlimited" },
+            "available": true
+        }
+    ],
+    "greenUpgrade": {
+        "netCost": 15000,
+        "grantsAvailable": 8000,
+        "rateReduction": 0.45,
+        "monthlyEnergySaving": 70
+    },
+    "assumptions": {
+        "refixRateShocks": [0, 1, 2],
+        "runningCostInflation": 2.5,
+        "switchingLegalCost": 1400,
+        "switchingValuationCost": 185,
+        "switcherCashback": 1500,
+        "switchTargetRate": 3.4
+    },
+    "openQuestions": [
+        "Confirm the lender's fee-free overpayment allowance in writing"
+    ]
+}

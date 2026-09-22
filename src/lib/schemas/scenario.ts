@@ -1,0 +1,172 @@
+import { z } from "zod";
+import { BER_RATINGS } from "@/lib/constants/ber";
+
+/**
+ * A personal purchase scenario: everything needed to analyse one property
+ * purchase end-to-end (price, borrowing, cash, running costs, products).
+ *
+ * Scenario files hold real personal financial data. Keep them out of version
+ * control - see `scenarios/README.md`. Only `scenarios/example.json` (fictional
+ * data) is committed.
+ *
+ * All monetary amounts are in **euros** (not cents). Rates are percentages
+ * (3.6 means 3.6%).
+ */
+
+const BerSchema = z.enum(BER_RATINGS);
+
+export const CostItemSchema = z.object({
+    id: z.string(),
+    label: z.string(),
+    /** Amount per `frequency`, in euros. */
+    amount: z.number().nonnegative(),
+    frequency: z.enum(["monthly", "annual", "once"]).default("monthly"),
+    /** Optional upper bound when the cost is a quoted range. */
+    amountHigh: z.number().nonnegative().optional(),
+    notes: z.string().optional(),
+});
+export type CostItem = z.infer<typeof CostItemSchema>;
+
+export const RUNNING_COST_CATEGORIES = [
+    "energy",
+    "insurance",
+    "tax",
+    "protection",
+    "maintenance",
+    "other",
+] as const;
+export const RunningCostCategorySchema = z.enum(RUNNING_COST_CATEGORIES);
+export type RunningCostCategory = z.infer<typeof RunningCostCategorySchema>;
+
+export const RunningCostItemSchema = CostItemSchema.extend({
+    frequency: z.enum(["monthly", "annual"]).default("monthly"),
+    category: RunningCostCategorySchema.default("other"),
+    /** Annual inflation for this item, as a percentage. Falls back to the scenario default. */
+    inflationRate: z.number().optional(),
+});
+export type RunningCostItem = z.infer<typeof RunningCostItemSchema>;
+
+export const ContingencySchema = CostItemSchema.extend({
+    frequency: z.literal("once").default("once"),
+    /** Rough probability the cost lands, 0-1. Used for expected-value totals. */
+    likelihood: z.number().min(0).max(1).default(1),
+});
+export type Contingency = z.infer<typeof ContingencySchema>;
+
+export const PropertySchema = z.object({
+    label: z.string(),
+    purchasePrice: z.number().positive(),
+    /**
+     * Valuations to stress-test against. Lenders advance on the lower of price
+     * and valuation, so LTV targets must be run against each of these.
+     */
+    valuations: z.array(z.number().positive()).min(1),
+    /** Alternative prices to run the whole analysis against. */
+    priceScenarios: z
+        .array(
+            z.object({
+                label: z.string(),
+                price: z.number().positive(),
+            }),
+        )
+        .default([]),
+    ber: BerSchema.optional(),
+    /** BER reachable after upgrade works, for green-rate analysis. */
+    targetBer: BerSchema.optional(),
+    floorAreaSqm: z.number().positive().optional(),
+});
+export type PropertyScenario = z.infer<typeof PropertySchema>;
+
+export const BorrowingSchema = z.object({
+    /** Hard cap from the lender's assessment, in euros. */
+    borrowingCap: z.number().positive(),
+    maxLtvPercent: z.number().min(1).max(100).default(90),
+    /** Terms to test, in years. */
+    termYearsOptions: z.array(z.number().int().positive()).min(1),
+    /** LTV a switcher lender requires, the overpayment target. */
+    switchingLtvPercent: z.number().min(1).max(100).default(80),
+});
+export type BorrowingScenario = z.infer<typeof BorrowingSchema>;
+
+export const CashSchema = z.object({
+    available: z.number().nonnegative(),
+    /** Plan fails if post-closing cash falls below this. */
+    minimumBuffer: z.number().nonnegative(),
+    monthlySavingCapacityLow: z.number().nonnegative(),
+    monthlySavingCapacityHigh: z.number().nonnegative(),
+    netMonthlyIncome: z.number().nonnegative().optional(),
+});
+export type CashScenario = z.infer<typeof CashSchema>;
+
+export const ProductSchema = z.object({
+    id: z.string(),
+    lender: z.string(),
+    name: z.string(),
+    rate: z.number().positive(),
+    /** Rate after the fixed period ends. Omit for variable products. */
+    followOnRate: z.number().positive().optional(),
+    fixedTermYears: z.number().int().nonnegative().optional(),
+    /**
+     * Fee-free overpayment allowance per year. Either a flat euro amount or a
+     * percentage of the outstanding balance at the start of each year.
+     */
+    overpaymentAllowance: z
+        .discriminatedUnion("type", [
+            z.object({
+                type: z.literal("flat"),
+                amount: z.number().nonnegative(),
+            }),
+            z.object({
+                type: z.literal("percentOfBalance"),
+                percent: z.number().nonnegative(),
+            }),
+            z.object({ type: z.literal("unlimited") }),
+        ])
+        .optional(),
+    /** Whether this lender will actually lend on the property. */
+    available: z.boolean().default(true),
+    notes: z.string().optional(),
+});
+export type ProductScenario = z.infer<typeof ProductSchema>;
+
+export const GreenUpgradeSchema = z.object({
+    /** Cost of the works after grants, in euros. */
+    netCost: z.number().nonnegative(),
+    grantsAvailable: z.number().nonnegative().default(0),
+    /** Rate reduction unlocked at refix, in percentage points. */
+    rateReduction: z.number().nonnegative(),
+    /** Expected monthly energy saving from the upgrade, in euros. */
+    monthlyEnergySaving: z.number().nonnegative().default(0),
+});
+export type GreenUpgrade = z.infer<typeof GreenUpgradeSchema>;
+
+export const AssumptionsSchema = z.object({
+    /** Rate movements to stress-test at refix, in percentage points. */
+    refixRateShocks: z.array(z.number()).default([0, 1, 2]),
+    /** Default annual inflation applied to running costs, as a percentage. */
+    runningCostInflation: z.number().default(2),
+    switchingLegalCost: z.number().nonnegative().default(1400),
+    switchingValuationCost: z.number().nonnegative().default(185),
+    switcherCashback: z.number().nonnegative().default(0),
+    /** Rate assumed available on switching at the target LTV. */
+    switchTargetRate: z.number().positive().optional(),
+});
+export type Assumptions = z.infer<typeof AssumptionsSchema>;
+
+export const ScenarioSchema = z.object({
+    label: z.string(),
+    asOf: z.string(),
+    property: PropertySchema,
+    borrowing: BorrowingSchema,
+    cash: CashSchema,
+    closingCosts: z.array(CostItemSchema).default([]),
+    /** Works planned or at risk after closing. */
+    postPurchaseWorks: z.array(ContingencySchema).default([]),
+    runningCosts: z.array(RunningCostItemSchema).default([]),
+    products: z.array(ProductSchema).default([]),
+    greenUpgrade: GreenUpgradeSchema.optional(),
+    assumptions: AssumptionsSchema.prefault({}),
+    /** Free-form notes - open questions, lender status, etc. */
+    openQuestions: z.array(z.string()).default([]),
+});
+export type Scenario = z.infer<typeof ScenarioSchema>;
