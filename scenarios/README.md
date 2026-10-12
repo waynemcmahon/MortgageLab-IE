@@ -51,6 +51,11 @@ All amounts are in **euros**. Rates are percentages, so `3.6` means 3.6%.
 | `products[].available`           | Set `false` for lenders that have declined or won't lend on the property. They stay in the report as a reference point. |
 | `postPurchaseWorks[].likelihood` | 0-1. Weights the expected-cost total; `1` counts as planned spend.               |
 | `runningCosts[].inflationRate`   | Per-item annual inflation. Energy usually deserves a higher rate than the default. |
+| `payoff.overpaymentLadder`       | Monthly overpayments to tabulate. Drives the pension comparison too.            |
+| `payoff.depositStrategies`       | Deposit sizes at one price — e.g. 80% LTV all-cash against 90% plus a later lump sum. |
+| `payoff.lumpSum`                 | One amount, tested at several points in the term, to price the cost of waiting. |
+| `payoff.pension`                 | Tax relief and expected return, for the overpay-or-pension comparison.          |
+| `equity`                         | House price growth rates and horizons, for equity and trade-up projections.     |
 
 ### Ranges
 
@@ -69,3 +74,15 @@ rather than a single invented number.
 - Payback on a BER upgrade, counting both the rate cut and the energy saving
 - What switching at the target LTV is worth
 - The price at which the cash buffer or the borrowing cap gives way
+
+Add any of `payoff` or `equity` and the report gains further sections:
+
+- Interest saved and term cut for a ladder of monthly overpayments, under each
+  rate shock
+- Borrowing less up front against borrowing more and keeping cash
+- Shortening the term against lowering the payment
+- What delaying a lump sum costs
+- Overpaying against a pension contribution, after tax relief
+- Equity and what a trade-up would actually fund
+
+Leave them out and those sections are skipped.

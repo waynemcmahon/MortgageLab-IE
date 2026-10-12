@@ -55,7 +55,7 @@ Self-build mortgages have staged drawdowns. Key concepts:
 
 ### Scenario Analysis Modules
 
-Four modules support whole-purchase analysis, driven by a scenario file
+Six modules support whole-purchase analysis, driven by a scenario file
 (`schemas/scenario.ts`) rather than the simulate store. They are **unit-agnostic**:
 pass euros and you get euros back. Rates are percentages, so `3.6` means 3.6%.
 
@@ -65,6 +65,8 @@ pass euros and you get euros back. Rates are percentages, so `3.6` means 3.6%.
 | `purchase-costs.ts`      | `calculateCashToClose()`, `assessCashBuffer()`, `calculateContingencyExposure()`, `findMaxAffordablePrice()` |
 | `overpayment-strategy.ts`| `amortise()`, `solveMonthlyOverpaymentForLtv()`, `findLtvCrossingMonth()`     |
 | `strategy.ts`            | `calculateProductCost()`, `assessProductRobustness()`, `analyseSwitch()`, `calculateGreenUpgradePayback()` |
+| `payoff-options.ts`      | `compareOverpaymentLadder()`, `compareLumpSumTiming()`, `compareOverpaymentEffects()`, `compareDepositStrategies()`, `compareOverpaymentVsPension()` |
+| `equity.ts`              | `projectEquity()`, `projectTradeUpPosition()`, `projectPropertyValue()` |
 
 Gotchas:
 
@@ -84,6 +86,26 @@ Gotchas:
 - `assessProductRobustness()` applies each rate shock for the whole remaining
   term, which structurally favours the longest fix. Use it to rank products at
   equal fix length, not to pick a fix length.
+- `amortise()` tracks a **scheduled balance** alongside the real one: the
+  balance the contract would show had nothing been overpaid. Rate changes
+  reprice against that under `reduceTerm`, so a voluntary overpayment is never
+  handed back as a lower scheduled payment. Repricing the actual balance
+  instead resets the loan to the full term and makes a late lump sum look
+  better than an early one - the bug that regression test
+  "saves more from an earlier lump sum, across a rate change" pins down.
+- `compareDepositStrategies()` needs `monthlySaving` whenever a strategy pays a
+  lump sum after year one, or the buffer is judged as if nothing had been saved
+  in between. Borrowing more and paying a lump sum later can beat a bigger
+  deposit outright, because the higher scheduled payment persists against the
+  reduced balance.
+- `projectTradeUpPosition()` needs `maxBorrowing`, or the next purchase price is
+  a deposit calculation with no lender in it. At 90% LTV a deposit stretches
+  tenfold, so the borrowing cap starts binding once net proceeds pass
+  `maxBorrowing / 9`.
+- `compareOverpaymentVsPension()` is arithmetic, not advice: no age-related
+  contribution limits, employer match, Standard Fund Threshold or fund charges,
+  and it says nothing about the mortgage return being certain where the
+  pension's is not.
 
 ## Utils Overview
 
@@ -133,7 +155,7 @@ Unit tests live in `__tests__/` directories alongside source files. Run with `bu
 
 | Directory             | What's tested                                            |
 |-----------------------|----------------------------------------------------------|
-| mortgage/__tests__/   | payments, aprc, breakeven, overpayments, simulation, running-costs, purchase-costs, overpayment-strategy, strategy |
+| mortgage/__tests__/   | payments, aprc, breakeven, overpayments, simulation, running-costs, purchase-costs, overpayment-strategy, strategy, payoff-options, equity |
 | utils/__tests__/      | currency, date, term, fees, borrowing, cn, path          |
 | share/__tests__/      | URL compression (common, custom-rates, custom-perks)     |
 | stores/simulate/__tests__/ | simulate-compare validation and state                |

@@ -143,6 +143,14 @@ export function amortise(input: AmortisationInput): AmortisationResult {
 
     const months: AmortisationMonth[] = [];
     let balance = principal;
+    /**
+     * The balance the contract would show if no overpayments had been made.
+     * Rate changes reprice against this under `reduceTerm`, so a voluntary
+     * overpayment is never handed back as a lower scheduled payment - which is
+     * what makes the overpayment shorten the term rather than just fund a
+     * cheaper month.
+     */
+    let scheduledBalance = principal;
     let currentRate = rateForMonth(segments, 1);
     let payment = calculateMonthlyPayment(principal, currentRate, termMonths);
     const initialPayment = payment;
@@ -168,18 +176,27 @@ export function amortise(input: AmortisationInput): AmortisationResult {
         }
 
         // Recalculate the payment when the rate changes, over the remaining
-        // scheduled term.
+        // scheduled term. Under `reduceTerm` this reprices the contractual
+        // balance; under `reducePayment` it reprices what is actually owed.
         const monthRate = rateForMonth(segments, month);
         if (monthRate !== currentRate) {
             currentRate = monthRate;
             payment = calculateMonthlyPayment(
-                balance,
+                effect === "reducePayment" ? balance : scheduledBalance,
                 currentRate,
                 termMonths - month + 1,
             );
         }
 
         const monthlyRate = currentRate / 100 / 12;
+
+        // Advance the contractual schedule in step, overpayments aside.
+        const scheduledInterest = scheduledBalance * monthlyRate;
+        scheduledBalance = Math.max(
+            0,
+            scheduledBalance - (payment - scheduledInterest),
+        );
+
         const interest = balance * monthlyRate;
         const scheduledPayment = Math.min(payment, balance + interest);
         const principalPaid = scheduledPayment - interest;

@@ -169,6 +169,54 @@ describe("amortise", () => {
         expect(result.totalOverAllowance).toBeGreaterThan(0);
     });
 
+    it("does not hand an overpayment back as a lower payment at a rate change", () => {
+        // Regression: repricing the overpaid balance at the refix would reset
+        // the loan to the full term, so an early lump sum saved less than a
+        // late one. The scheduled payment must not fall because of it.
+        const noOverpayment = amortise({
+            principal: LOAN,
+            termMonths: TERM,
+            segments: aibHighValue,
+        });
+        const withLumpSum = amortise({
+            principal: LOAN,
+            termMonths: TERM,
+            segments: aibHighValue,
+            lumpSums: { 13: 20_000 },
+        });
+
+        const paymentAfterRefix = (result: typeof noOverpayment) =>
+            result.months.find((m) => m.month === 49)?.payment ?? 0;
+
+        expect(paymentAfterRefix(withLumpSum)).toBeCloseTo(
+            paymentAfterRefix(noOverpayment),
+            2,
+        );
+        expect(withLumpSum.monthsSaved).toBeGreaterThan(0);
+    });
+
+    it("saves more from an earlier lump sum, across a rate change", () => {
+        const saving = (atMonth: number) => {
+            const base = amortise({
+                principal: LOAN,
+                termMonths: TERM,
+                segments: aibHighValue,
+            });
+            const result = amortise({
+                principal: LOAN,
+                termMonths: TERM,
+                segments: aibHighValue,
+                lumpSums: { [atMonth]: 10_000 },
+            });
+            return base.totalInterest - result.totalInterest;
+        };
+
+        // Year 1, 2, 5 and 10 - straddling the month-48 refix.
+        const savings = [1, 13, 49, 109].map(saving);
+
+        expect(savings).toEqual([...savings].sort((a, b) => b - a));
+    });
+
     it("applies lump sums in the month given", () => {
         const result = amortise({
             principal: LOAN,

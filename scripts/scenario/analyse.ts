@@ -12,6 +12,7 @@
 
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
+import { projectTradeUpPosition } from "@/lib/mortgage/equity";
 import {
     amortise,
     balanceAtMonth,
@@ -21,6 +22,13 @@ import {
     requiredLumpSumForLtv,
     solveMonthlyOverpaymentForLtv,
 } from "@/lib/mortgage/overpayment-strategy";
+import {
+    compareDepositStrategies,
+    compareLumpSumTiming,
+    compareOverpaymentEffects,
+    compareOverpaymentLadder,
+    compareOverpaymentVsPension,
+} from "@/lib/mortgage/payoff-options";
 import {
     assessCashBuffer,
     calculateCashToClose,
@@ -860,6 +868,534 @@ function sectionCashAndCeiling(
     return lines.join("\n");
 }
 
+function sectionOverpaymentLadder(
+    scenario: Scenario,
+    baseCase: PriceCase,
+    baseProduct: ProductScenario,
+): string {
+    const amounts = scenario.payoff.overpaymentLadder;
+    if (amounts.length === 0) return "";
+
+    const termMonths = scenario.borrowing.termYearsOptions[0] * 12;
+    const allowance = baseProduct.overpaymentAllowance as
+        | OverpaymentAllowance
+        | undefined;
+
+    const loans = [
+        { label: `Loan ${euro(baseCase.loan)}`, principal: baseCase.loan },
+        ...scenario.payoff.depositStrategies.map((strategy) => ({
+            label: `${strategy.ltvPercent}% LTV — ${euro(
+                Math.min(
+                    (baseCase.price * strategy.ltvPercent) / 100,
+                    scenario.borrowing.borrowingCap,
+                ),
+            )}`,
+            principal: Math.min(
+                (baseCase.price * strategy.ltvPercent) / 100,
+                scenario.borrowing.borrowingCap,
+            ),
+        })),
+    ];
+
+    // Dedupe by principal: deposit strategies often repeat the base loan.
+    const unique = loans.filter(
+        (loan, index) =>
+            loans.findIndex(
+                (l) => Math.abs(l.principal - loan.principal) < 1,
+            ) === index,
+    );
+
+    const shocks = [
+        0,
+        ...scenario.assumptions.refixRateShocks.filter((s) => s > 0),
+    ];
+    const lines: string[] = [
+        "## 9. What an overpayment buys",
+        "",
+        `Base product: **${baseProduct.lender} ${baseProduct.name}** at ${percent(baseProduct.rate)}. ` +
+            `Term ${scenario.borrowing.termYearsOptions[0]} years. Overpayments shorten the term.`,
+        "",
+    ];
+
+    for (const shock of shocks) {
+        const segments = buildRateSegments(
+            toProductLike(baseProduct),
+            termMonths,
+            shock,
+        );
+        const followOn = (baseProduct.followOnRate ?? baseProduct.rate) + shock;
+
+        lines.push(
+            shock === 0
+                ? `### Rolling onto ${percent(followOn)} after the fix`
+                : `### Rolling onto ${percent(followOn)} after the fix (+${shock}%)`,
+            "",
+        );
+
+        for (const loan of unique) {
+            const ladder = compareOverpaymentLadder(
+                {
+                    principal: loan.principal,
+                    termMonths,
+                    segments,
+                    allowance,
+                },
+                amounts,
+            );
+
+            lines.push(
+                `**${loan.label}**`,
+                "",
+                table(
+                    [
+                        "Extra/month",
+                        "Applied",
+                        "Years to clear",
+                        "Term cut",
+                        "Total interest",
+                        "Interest saved",
+                        "Saved per €1 overpaid",
+                    ],
+                    ladder.map((outcome) => [
+                        outcome.requested === 0 ? "—" : euro(outcome.requested),
+                        outcome.cappedByAllowance
+                            ? `⚠ ${euro(outcome.applied)}`
+                            : outcome.requested === 0
+                              ? "—"
+                              : euro(outcome.applied),
+                        (outcome.payoffMonth / 12).toFixed(1),
+                        outcome.monthsSaved === 0
+                            ? "—"
+                            : months(outcome.monthsSaved),
+                        euro(outcome.totalInterest),
+                        outcome.interestSaved === 0
+                            ? "—"
+                            : euro(outcome.interestSaved),
+                        outcome.requested === 0 || outcome.totalOverpaid === 0
+                            ? "—"
+                            : `€${(
+                                  outcome.interestSaved / outcome.totalOverpaid
+                              ).toFixed(2)}`,
+                    ]),
+                ),
+                "",
+            );
+        }
+    }
+
+    const fixedYears = baseProduct.fixedTermYears ?? 0;
+
+    lines.push(
+        "The last column is the one to watch: each extra euro of overpayment " +
+            "cancels interest over a shorter remaining term, so the return per euro " +
+            "falls as the overpayment rises. The first €100 a month is the best value " +
+            "on the table.",
+        "",
+        "Note too that the rate environment changes how much overpaying is worth, " +
+            "not just how much the loan costs: the dearer the rollover, the more each " +
+            "euro of overpayment saves. Overpaying is a hedge against rate rises as " +
+            "well as a way of finishing early.",
+        "",
+        fixedYears > 0
+            ? `These figures carry ${percent(baseProduct.rate)} for ${fixedYears} years and then ` +
+                  "the rollover rate for the remaining term. A model that holds the fixed " +
+                  "rate for the whole term understates the cost substantially — the fix " +
+                  `covers ${fixedYears} of ${scenario.borrowing.termYearsOptions[0]} years, ` +
+                  "so most of this loan is priced at a rate nobody has quoted yet."
+            : "",
+        "",
+    );
+
+    return lines.join("\n");
+}
+
+function sectionDepositStrategies(
+    scenario: Scenario,
+    baseCase: PriceCase,
+    baseProduct: ProductScenario,
+): string {
+    const strategies = scenario.payoff.depositStrategies;
+    if (strategies.length === 0) return "";
+
+    const termMonths = scenario.borrowing.termYearsOptions[0] * 12;
+    const segments = buildRateSegments(toProductLike(baseProduct), termMonths);
+    const closingCosts = calculateClosingCosts(
+        baseCase.price,
+        scenario.closingCosts,
+    );
+
+    const outcomes = compareDepositStrategies({
+        purchasePrice: baseCase.price,
+        borrowingCap: scenario.borrowing.borrowingCap,
+        termMonths,
+        segments,
+        allowance: baseProduct.overpaymentAllowance as
+            | OverpaymentAllowance
+            | undefined,
+        cashAvailable: scenario.cash.available,
+        closingCosts: closingCosts.high,
+        minimumBuffer: scenario.cash.minimumBuffer,
+        monthlySaving: scenario.cash.monthlySavingCapacityLow,
+        strategies,
+    });
+
+    const best = outcomes.find((o) => o.interestVsBest === 0);
+    const biggestDeposit = [...outcomes].sort(
+        (a, b) => b.deposit - a.deposit,
+    )[0];
+
+    return [
+        "## 10. Deposit size: borrow less, or keep the cash",
+        "",
+        `At ${euro(baseCase.price)}, with ${euro(scenario.cash.available)} cash and ` +
+            `${euro(closingCosts.high)} of closing costs. Lump-sum buffers credit ` +
+            `${euro(scenario.cash.monthlySavingCapacityLow)}/month saved in the meantime.`,
+        "",
+        table(
+            [
+                "Strategy",
+                "Loan",
+                "Deposit",
+                "Buffer at closing",
+                "Buffer when lump sum lands",
+                "Monthly",
+                "Total interest",
+                "vs best",
+            ],
+            outcomes.map((outcome) => [
+                outcome.label,
+                euro(outcome.loan),
+                euro(outcome.deposit),
+                euro(outcome.bufferAfterClosing),
+                outcome.bufferAtLumpSum === undefined
+                    ? "—"
+                    : outcome.bufferAtLumpSum >= scenario.cash.minimumBuffer
+                      ? euro(outcome.bufferAtLumpSum)
+                      : `⚠ ${euro(outcome.bufferAtLumpSum)}`,
+                euro(outcome.monthlyPayment),
+                euro(outcome.totalInterest),
+                outcome.interestVsBest === 0
+                    ? "—"
+                    : `+${euro(outcome.interestVsBest)}`,
+            ]),
+        ),
+        "",
+        best
+            ? `**Cheapest: ${best.label}** at ${euro(best.totalInterest)} in interest.`
+            : "",
+        "",
+        best && biggestDeposit && best.id !== biggestDeposit.id
+            ? "Note what is happening here. Borrowing more sets a **higher scheduled " +
+              `payment** (${euro(best.monthlyPayment)} against ${euro(biggestDeposit.monthlyPayment)}). ` +
+              "Pay the retained cash in later as a lump sum and the balance drops to " +
+              "where the bigger deposit would have put it — but the higher payment " +
+              "stays, so from then on you are overpaying by the difference every " +
+              "month without deciding to. That is why it ends up cheaper than putting " +
+              "the same cash in at the start, and it keeps the money liquid until the " +
+              "lump sum goes in."
+            : "",
+        "",
+        `A figure flagged ⚠ is below the ${euro(scenario.cash.minimumBuffer)} minimum. ` +
+            "Closing with nothing behind you is a different kind of risk from paying " +
+            "more interest: one is a known cost, the other is a forced borrowing at " +
+            "credit card rates when the boiler goes.",
+        "",
+    ]
+        .filter((line, index, all) => line !== "" || all[index - 1] !== "")
+        .join("\n");
+}
+
+function sectionOverpaymentEffect(
+    scenario: Scenario,
+    baseCase: PriceCase,
+    baseProduct: ProductScenario,
+): string {
+    const amount = scenario.payoff.effectComparisonAmount;
+    if (amount === undefined) return "";
+
+    const termMonths = scenario.borrowing.termYearsOptions[0] * 12;
+    const segments = buildRateSegments(toProductLike(baseProduct), termMonths);
+
+    const comparison = compareOverpaymentEffects(
+        {
+            principal: baseCase.loan,
+            termMonths,
+            segments,
+            allowance: baseProduct.overpaymentAllowance as
+                | OverpaymentAllowance
+                | undefined,
+        },
+        amount,
+    );
+
+    return [
+        "## 11. Shorten the term or lower the payment",
+        "",
+        `The same ${euro(amount)}/month overpayment on ${euro(baseCase.loan)}, directed two ways.`,
+        "",
+        table(
+            ["Direction", "Ends", "Final scheduled payment", "Total interest"],
+            [
+                [
+                    "Shorten the term (payment stays)",
+                    months(comparison.reduceTerm.payoffMonth),
+                    euro(comparison.reduceTerm.finalPayment),
+                    euro(comparison.reduceTerm.totalInterest),
+                ],
+                [
+                    "Lower the payment (term stays)",
+                    months(comparison.reducePayment.payoffMonth),
+                    euro(comparison.reducePayment.finalPayment),
+                    euro(comparison.reducePayment.totalInterest),
+                ],
+            ],
+        ),
+        "",
+        `Shortening the term costs **${euro(comparison.extraInterestFromReducingPayment)} less** ` +
+            "in interest. Lowering the payment instead buys " +
+            `${euro(comparison.reducePayment.paymentReduction)} a month of headroom by the end.`,
+        "",
+        "Default to shortening the term. You can always stop overpaying if income " +
+            "tightens, which gets you the same headroom back without having " +
+            "permanently bought it. Lowering the payment is the right call only if " +
+            "you need the monthly figure down on paper — for a stress test, or to " +
+            "qualify for something else.",
+        "",
+    ].join("\n");
+}
+
+function sectionLumpSumTiming(
+    scenario: Scenario,
+    baseCase: PriceCase,
+    baseProduct: ProductScenario,
+): string {
+    const lumpSum = scenario.payoff.lumpSum;
+    if (!lumpSum) return "";
+
+    const termMonths = scenario.borrowing.termYearsOptions[0] * 12;
+    const segments = buildRateSegments(toProductLike(baseProduct), termMonths);
+
+    const outcomes = compareLumpSumTiming(
+        {
+            principal: baseCase.loan,
+            termMonths,
+            segments,
+            allowance: baseProduct.overpaymentAllowance as
+                | OverpaymentAllowance
+                | undefined,
+        },
+        lumpSum.amount,
+        lumpSum.atYears,
+    );
+
+    const last = outcomes.at(-1);
+    const first = outcomes[0];
+
+    return [
+        "## 12. Lump sum timing",
+        "",
+        `${euro(lumpSum.amount)} paid at different points, against ${euro(baseCase.loan)}.`,
+        "",
+        table(
+            [
+                "Paid in",
+                "Applied",
+                "Interest saved",
+                "Term cut",
+                "Cost of waiting",
+            ],
+            outcomes.map((outcome) => [
+                `Year ${outcome.atYear}`,
+                outcome.applied < outcome.amount
+                    ? `⚠ ${euro(outcome.applied)}`
+                    : euro(outcome.applied),
+                euro(outcome.interestSaved),
+                months(outcome.monthsSaved),
+                outcome.costOfDelay === 0 ? "—" : euro(outcome.costOfDelay),
+            ]),
+        ),
+        "",
+        last && first
+            ? `Waiting from year ${first.atYear} to year ${last.atYear} costs ` +
+              `**${euro(last.costOfDelay)}** — about ` +
+              `${percent((last.costOfDelay / lumpSum.amount) * 100, 0)} of the lump sum itself.`
+            : "",
+        "",
+    ].join("\n");
+}
+
+function sectionPensionComparison(
+    scenario: Scenario,
+    baseProduct: ProductScenario,
+): string {
+    const pension = scenario.payoff.pension;
+    if (!pension) return "";
+
+    const amounts = scenario.payoff.overpaymentLadder.filter((a) => a > 0);
+    const testAmounts =
+        amounts.length > 0 ? amounts : [scenario.cash.monthlySavingCapacityLow];
+    const mortgageRate = baseProduct.followOnRate ?? baseProduct.rate;
+
+    const rows = testAmounts.map((monthlyAmount) => {
+        const result = compareOverpaymentVsPension({
+            monthlyAmount,
+            mortgageRate,
+            marginalReliefPercent: pension.marginalReliefPercent,
+            expectedPensionReturnPercent: pension.expectedReturnPercent,
+            years: pension.years,
+            drawdownTaxPercent: pension.drawdownTaxPercent,
+        });
+
+        return [
+            euro(monthlyAmount),
+            euro(result.grossPensionContribution),
+            euro(result.mortgageValue),
+            euro(result.pensionValueNet),
+            result.pensionWins
+                ? `Pension by ${euro(result.advantage)}`
+                : `Mortgage by ${euro(-result.advantage)}`,
+        ];
+    });
+
+    const sample = compareOverpaymentVsPension({
+        monthlyAmount: testAmounts[0],
+        mortgageRate,
+        marginalReliefPercent: pension.marginalReliefPercent,
+        expectedPensionReturnPercent: pension.expectedReturnPercent,
+        years: pension.years,
+        drawdownTaxPercent: pension.drawdownTaxPercent,
+    });
+
+    return [
+        "## 13. Overpay the mortgage or top up the pension",
+        "",
+        `Over ${pension.years} years, at ${percent(mortgageRate)} on the mortgage and ` +
+            `${percent(pension.expectedReturnPercent)} in the pension, with ` +
+            `${percent(pension.marginalReliefPercent, 0)} income tax relief going in and ` +
+            `${percent(pension.drawdownTaxPercent ?? pension.marginalReliefPercent, 0)} tax on ` +
+            "the taxable three quarters coming out.",
+        "",
+        table(
+            [
+                "Net €/month",
+                "Buys in pension",
+                "Value of overpaying",
+                "Pension, after tax",
+                "Ahead",
+            ],
+            rows,
+        ),
+        "",
+        sample.breakevenReturnPercent !== undefined
+            ? `**The pension needs only ${percent(sample.breakevenReturnPercent)} a year to match ` +
+              `overpaying at ${percent(mortgageRate)}.** Tax relief does the heavy lifting: ` +
+              `€1 of net pay buys €${(1 / (1 - pension.marginalReliefPercent / 100)).toFixed(2)} ` +
+              "in the pot, so the pension starts well ahead and only has to avoid losing money."
+            : `At ${percent(pension.expectedReturnPercent)} the pension cannot match overpaying.`,
+        "",
+        "Two things this arithmetic does not capture. Overpaying is **certain** and the " +
+            "pension is not — a sequence of bad years early on does real damage. And the " +
+            "pension is locked until retirement age, while a shorter mortgage frees up " +
+            "cash flow you can actually use. Against that, the relief is large enough " +
+            "that on these numbers the pension wins on expectation by a wide margin.",
+        "",
+        "> Not advice, and the model is deliberately simple: it ignores age-related " +
+            "contribution limits, employer matching, the Standard Fund Threshold and " +
+            "fund charges. Check the limits for your age band before acting on it.",
+        "",
+    ].join("\n");
+}
+
+function sectionEquityOutlook(
+    scenario: Scenario,
+    baseCase: PriceCase,
+    baseProduct: ProductScenario,
+): string {
+    const outlook = scenario.equity;
+    if (!outlook) return "";
+
+    const termMonths = scenario.borrowing.termYearsOptions[0] * 12;
+    const segments = buildRateSegments(toProductLike(baseProduct), termMonths);
+    const schedule = amortise({
+        principal: baseCase.loan,
+        termMonths,
+        segments,
+    });
+
+    const lines: string[] = [
+        "## 14. Equity and trading up",
+        "",
+        `From ${euro(baseCase.price)} with a ${euro(baseCase.loan)} loan, no overpayments. ` +
+            `Selling costs ${percent(outlook.sellingCostPercent, 1)}, next purchase at ` +
+            `${percent(outlook.nextPurchaseLtvPercent, 0)} LTV.`,
+        "",
+    ];
+
+    for (const growth of outlook.growthRates) {
+        const positions = projectTradeUpPosition({
+            propertyValue: baseCase.price,
+            annualGrowthPercent: growth,
+            schedule,
+            atYears: outlook.atYears,
+            sellingCostPercent: outlook.sellingCostPercent,
+            nextPurchaseLtvPercent: outlook.nextPurchaseLtvPercent,
+            maxBorrowing: scenario.borrowing.borrowingCap,
+        });
+
+        lines.push(
+            `### ${growth > 0 ? "+" : ""}${growth}% a year`,
+            "",
+            table(
+                [
+                    "Year",
+                    "Value",
+                    "Balance",
+                    "Equity",
+                    "After selling costs",
+                    "Funds a purchase up to",
+                    "Limited by",
+                ],
+                positions.map((position) => [
+                    String(position.year),
+                    euro(position.propertyValue),
+                    euro(position.balance),
+                    euro(position.equity),
+                    euro(position.netProceeds),
+                    euro(position.nextPurchasePower),
+                    position.nextPurchaseLimitedBy,
+                ]),
+            ),
+            "",
+        );
+    }
+
+    const horizon = outlook.atYears.at(-1) as number;
+    const flat = projectTradeUpPosition({
+        propertyValue: baseCase.price,
+        annualGrowthPercent: 0,
+        schedule,
+        atYears: [horizon],
+        sellingCostPercent: outlook.sellingCostPercent,
+        nextPurchaseLtvPercent: outlook.nextPurchaseLtvPercent,
+        maxBorrowing: scenario.borrowing.borrowingCap,
+    })[0];
+
+    lines.push(
+        `At flat prices, year ${horizon} leaves ${euro(flat.netProceeds)} after selling costs — ` +
+            "enough to move, but not enough to move far. House price growth, not " +
+            "capital repayment, is what makes a trade-up work on this timescale, and " +
+            "that is the one input here you have no control over.",
+        "",
+        `Once "limited by" reads *borrowing*, more equity stops raising the ceiling: ` +
+            `the deposit is no longer the constraint, the ${euro(scenario.borrowing.borrowingCap)} ` +
+            "borrowing cap is. From that point a trade-up depends on income, not on " +
+            "the house going up in value.",
+        "",
+    );
+
+    return lines.join("\n");
+}
+
 function sectionOpenQuestions(scenario: Scenario): string {
     if (scenario.openQuestions.length === 0) return "";
 
@@ -910,6 +1446,12 @@ function buildReport(scenario: Scenario): string {
         sectionSwitchValue(scenario, baseCase, baseProduct),
         sectionRunningCosts(scenario, baseCase, baseProduct),
         sectionCashAndCeiling(scenario, priceCases),
+        sectionOverpaymentLadder(scenario, baseCase, baseProduct),
+        sectionDepositStrategies(scenario, baseCase, baseProduct),
+        sectionOverpaymentEffect(scenario, baseCase, baseProduct),
+        sectionLumpSumTiming(scenario, baseCase, baseProduct),
+        sectionPensionComparison(scenario, baseProduct),
+        sectionEquityOutlook(scenario, baseCase, baseProduct),
         sectionOpenQuestions(scenario),
     ]
         .filter(Boolean)

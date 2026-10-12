@@ -140,6 +140,62 @@ export const GreenUpgradeSchema = z.object({
 });
 export type GreenUpgrade = z.infer<typeof GreenUpgradeSchema>;
 
+export const DepositStrategySchema = z.object({
+    id: z.string(),
+    label: z.string(),
+    /** LTV to borrow at, which sets the loan and so the deposit. */
+    ltvPercent: z.number().min(1).max(100),
+    /** An optional lump sum later, e.g. redeploying a retained buffer. */
+    lumpSum: z
+        .object({
+            amount: z.number().positive(),
+            atYear: z.number().int().positive(),
+        })
+        .optional(),
+});
+export type DepositStrategyScenario = z.infer<typeof DepositStrategySchema>;
+
+export const PensionComparisonSchema = z.object({
+    /** Income tax relief on pension contributions, as a percentage. */
+    marginalReliefPercent: z.number().min(0).max(100),
+    expectedReturnPercent: z.number(),
+    /** Tax on the portion of the pot not drawn tax-free. Defaults to the relief rate. */
+    drawdownTaxPercent: z.number().min(0).max(100).optional(),
+    /** Horizon over which to compare. */
+    years: z.number().int().positive().default(20),
+});
+export type PensionComparisonScenario = z.infer<typeof PensionComparisonSchema>;
+
+/** Optional extra analyses: each section is skipped when its field is absent. */
+export const PayoffOptionsSchema = z.object({
+    /** Monthly overpayments to tabulate, in euros. */
+    overpaymentLadder: z.array(z.number().nonnegative()).default([]),
+    /** A lump sum tested at several points in the term. */
+    lumpSum: z
+        .object({
+            amount: z.number().positive(),
+            atYears: z.array(z.number().int().positive()).min(1),
+        })
+        .optional(),
+    /** Overpayment to use when comparing term reduction against payment reduction. */
+    effectComparisonAmount: z.number().positive().optional(),
+    /** Deposit sizes to compare at a single purchase price. */
+    depositStrategies: z.array(DepositStrategySchema).default([]),
+    pension: PensionComparisonSchema.optional(),
+});
+export type PayoffOptions = z.infer<typeof PayoffOptionsSchema>;
+
+export const EquityOutlookSchema = z.object({
+    /** Annual house price growth rates to test, as percentages. */
+    growthRates: z.array(z.number()).min(1),
+    atYears: z.array(z.number().int().positive()).min(1),
+    /** Estate agent, legal and related costs on sale, as a percentage of price. */
+    sellingCostPercent: z.number().nonnegative().default(2),
+    /** Max LTV on the next purchase, which sets how far the deposit stretches. */
+    nextPurchaseLtvPercent: z.number().min(1).max(100).default(90),
+});
+export type EquityOutlook = z.infer<typeof EquityOutlookSchema>;
+
 export const AssumptionsSchema = z.object({
     /** Rate movements to stress-test at refix, in percentage points. */
     refixRateShocks: z.array(z.number()).default([0, 1, 2]),
@@ -166,6 +222,8 @@ export const ScenarioSchema = z.object({
     products: z.array(ProductSchema).default([]),
     greenUpgrade: GreenUpgradeSchema.optional(),
     assumptions: AssumptionsSchema.prefault({}),
+    payoff: PayoffOptionsSchema.prefault({}),
+    equity: EquityOutlookSchema.optional(),
     /** Free-form notes - open questions, lender status, etc. */
     openQuestions: z.array(z.string()).default([]),
 });
