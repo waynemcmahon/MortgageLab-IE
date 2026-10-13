@@ -48,6 +48,15 @@ export interface AmortisationInput {
     monthlyOverpayment?: number;
     /** Month the recurring overpayment starts (1-based). */
     overpaymentStartMonth?: number;
+    /**
+     * A stepped overpayment: each entry sets the monthly amount from its
+     * `fromMonth` until the next entry supersedes it. Takes precedence over
+     * `monthlyOverpayment` and `overpaymentStartMonth`.
+     *
+     * Use it when capacity changes part-way - a second income arriving, or a
+     * short-term loan finishing and freeing up its payment.
+     */
+    overpaymentSchedule?: Array<{ fromMonth: number; monthlyAmount: number }>;
     /** One-off overpayments keyed by 1-based month. */
     lumpSums?: Record<number, number>;
     allowance?: OverpaymentAllowance;
@@ -107,6 +116,27 @@ export function rateForMonth(segments: RateSegment[], month: number): number {
     return segments.at(-1)?.rate ?? 0;
 }
 
+/**
+ * The recurring overpayment in force in a given month, from a stepped schedule.
+ * Entries need not be sorted.
+ */
+export function overpaymentForMonth(
+    schedule: Array<{ fromMonth: number; monthlyAmount: number }>,
+    month: number,
+): number {
+    let amount = 0;
+    let latest = 0;
+
+    for (const step of schedule) {
+        if (step.fromMonth <= month && step.fromMonth >= latest) {
+            latest = step.fromMonth;
+            amount = step.monthlyAmount;
+        }
+    }
+
+    return amount;
+}
+
 /** Fee-free allowance for a mortgage year, given the balance at its start. */
 export function allowanceForYear(
     allowance: OverpaymentAllowance | undefined,
@@ -135,6 +165,7 @@ export function amortise(input: AmortisationInput): AmortisationResult {
         segments,
         monthlyOverpayment = 0,
         overpaymentStartMonth = 1,
+        overpaymentSchedule,
         lumpSums = {},
         allowance,
         respectAllowance = true,
@@ -202,8 +233,11 @@ export function amortise(input: AmortisationInput): AmortisationResult {
         const principalPaid = scheduledPayment - interest;
 
         // Requested overpayment for this month.
-        const recurring =
-            month >= overpaymentStartMonth ? monthlyOverpayment : 0;
+        const recurring = overpaymentSchedule
+            ? overpaymentForMonth(overpaymentSchedule, month)
+            : month >= overpaymentStartMonth
+              ? monthlyOverpayment
+              : 0;
         let requested = recurring + (lumpSums[month] ?? 0);
         requested = Math.min(requested, Math.max(0, balance - principalPaid));
 

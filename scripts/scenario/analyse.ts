@@ -34,6 +34,7 @@ import {
     calculateCashToClose,
     calculateClosingCosts,
     calculateContingencyExposure,
+    calculateValuationShortfall,
     findMaxAffordablePrice,
 } from "@/lib/mortgage/purchase-costs";
 import {
@@ -43,6 +44,13 @@ import {
     summariseByCategory,
     totalMonthlyRunningCosts,
 } from "@/lib/mortgage/running-costs";
+import {
+    averageOutgoing,
+    projectCombinedOutgoings,
+    summariseSimpleLoan,
+    summariseUpgradeCost,
+    type UpgradePhaseCost,
+} from "@/lib/mortgage/secondary-loan";
 import {
     analyseSwitch,
     assessProductRobustness,
@@ -86,14 +94,16 @@ function toProductLike(product: ProductScenario): ProductLike {
 }
 
 function buildPriceCases(scenario: Scenario): PriceCase[] {
-    const { maxLtvPercent, borrowingCap } = scenario.borrowing;
+    const { maxLtvPercent, plannedLtvPercent, borrowingCap } =
+        scenario.borrowing;
+    const ltv = plannedLtvPercent ?? maxLtvPercent;
     const prices = [
         { label: "Current offer", price: scenario.property.purchasePrice },
         ...scenario.property.priceScenarios,
     ];
 
     return prices.map(({ label, price }) => {
-        const byLtv = (price * maxLtvPercent) / 100;
+        const byLtv = (price * ltv) / 100;
         const loan = Math.min(byLtv, borrowingCap);
 
         return {
@@ -910,7 +920,7 @@ function sectionOverpaymentLadder(
         ...scenario.assumptions.refixRateShocks.filter((s) => s > 0),
     ];
     const lines: string[] = [
-        "## 9. What an overpayment buys",
+        "## §. What an overpayment buys",
         "",
         `Base product: **${baseProduct.lender} ${baseProduct.name}** at ${percent(baseProduct.rate)}. ` +
             `Term ${scenario.borrowing.termYearsOptions[0]} years. Overpayments shorten the term.`,
@@ -1045,7 +1055,7 @@ function sectionDepositStrategies(
     )[0];
 
     return [
-        "## 10. Deposit size: borrow less, or keep the cash",
+        "## §. Deposit size: borrow less, or keep the cash",
         "",
         `At ${euro(baseCase.price)}, with ${euro(scenario.cash.available)} cash and ` +
             `${euro(closingCosts.high)} of closing costs. Lump-sum buffers credit ` +
@@ -1129,7 +1139,7 @@ function sectionOverpaymentEffect(
     );
 
     return [
-        "## 11. Shorten the term or lower the payment",
+        "## §. Shorten the term or lower the payment",
         "",
         `The same ${euro(amount)}/month overpayment on ${euro(baseCase.loan)}, directed two ways.`,
         "",
@@ -1192,7 +1202,7 @@ function sectionLumpSumTiming(
     const first = outcomes[0];
 
     return [
-        "## 12. Lump sum timing",
+        "## §. Lump sum timing",
         "",
         `${euro(lumpSum.amount)} paid at different points, against ${euro(baseCase.loan)}.`,
         "",
@@ -1267,7 +1277,7 @@ function sectionPensionComparison(
     });
 
     return [
-        "## 13. Overpay the mortgage or top up the pension",
+        "## §. Overpay the mortgage or top up the pension",
         "",
         `Over ${pension.years} years, at ${percent(mortgageRate)} on the mortgage and ` +
             `${percent(pension.expectedReturnPercent)} in the pension, with ` +
@@ -1323,11 +1333,14 @@ function sectionEquityOutlook(
     });
 
     const lines: string[] = [
-        "## 14. Equity and trading up",
+        "## §. Equity and trading up",
         "",
         `From ${euro(baseCase.price)} with a ${euro(baseCase.loan)} loan, no overpayments. ` +
             `Selling costs ${percent(outlook.sellingCostPercent, 1)}, next purchase at ` +
-            `${percent(outlook.nextPurchaseLtvPercent, 0)} LTV.`,
+            `${percent(outlook.nextPurchaseLtvPercent, 0)} LTV` +
+            (outlook.monthlySaving > 0
+                ? `, saving ${euro(outlook.monthlySaving)}/month alongside.`
+                : "."),
         "",
     ];
 
@@ -1340,6 +1353,7 @@ function sectionEquityOutlook(
             sellingCostPercent: outlook.sellingCostPercent,
             nextPurchaseLtvPercent: outlook.nextPurchaseLtvPercent,
             maxBorrowing: scenario.borrowing.borrowingCap,
+            monthlySaving: outlook.monthlySaving,
         });
 
         lines.push(
@@ -1352,6 +1366,8 @@ function sectionEquityOutlook(
                     "Balance",
                     "Equity",
                     "After selling costs",
+                    "Savings",
+                    "Deposit available",
                     "Funds a purchase up to",
                     "Limited by",
                 ],
@@ -1361,6 +1377,8 @@ function sectionEquityOutlook(
                     euro(position.balance),
                     euro(position.equity),
                     euro(position.netProceeds),
+                    euro(position.savings),
+                    euro(position.depositAvailable),
                     euro(position.nextPurchasePower),
                     position.nextPurchaseLimitedBy,
                 ]),
@@ -1378,6 +1396,7 @@ function sectionEquityOutlook(
         sellingCostPercent: outlook.sellingCostPercent,
         nextPurchaseLtvPercent: outlook.nextPurchaseLtvPercent,
         maxBorrowing: scenario.borrowing.borrowingCap,
+        monthlySaving: outlook.monthlySaving,
     })[0];
 
     lines.push(
@@ -1393,7 +1412,486 @@ function sectionEquityOutlook(
         "",
     );
 
+    if (outlook.targetPrice !== undefined) {
+        const target = outlook.targetPrice;
+
+        const reach = outlook.growthRates.map((growth) => {
+            const positions = projectTradeUpPosition({
+                propertyValue: baseCase.price,
+                annualGrowthPercent: growth,
+                schedule,
+                atYears: outlook.atYears,
+                sellingCostPercent: outlook.sellingCostPercent,
+                nextPurchaseLtvPercent: outlook.nextPurchaseLtvPercent,
+                maxBorrowing: scenario.borrowing.borrowingCap,
+                monthlySaving: outlook.monthlySaving,
+            });
+
+            return [
+                `${growth > 0 ? "+" : ""}${growth}% a year`,
+                ...positions.map((position) =>
+                    position.nextPurchasePower >= target
+                        ? `\u2713 ${euro(position.nextPurchasePower)}`
+                        : `\u26a0 ${euro(position.nextPurchasePower)}`,
+                ),
+            ];
+        });
+
+        lines.push(
+            `### Against a ${euro(target)} trade-up`,
+            "",
+            table(
+                ["Growth", ...outlook.atYears.map((year) => `Year ${year}`)],
+                reach,
+            ),
+            "",
+            `\u2713 reaches the target, \u26a0 falls short. Where it falls short it is the ${euro(scenario.borrowing.borrowingCap)} borrowing cap doing it, not the deposit \u2014 which means a trade-up turns on assessable income, the one lever here that is not the property market's to decide.`,
+            "",
+            outlook.monthlySaving > 0
+                ? `**One caveat that matters.** The savings column assumes ${euro(outlook.monthlySaving)} a month goes into cash and stays there. That is the same money the overpayment sections put into the mortgage and the pension section puts into a pension. These are three uses of one budget, not three things you can do at once \u2014 and holding it as cash is the weakest of the three on expectation, because it earns deposit rates against a mortgage costing more. It wins only on flexibility, which is exactly what a trade-up needs.`
+                : "",
+            "",
+        );
+    }
+
     return lines.join("\n");
+}
+
+function sectionRateReview(
+    scenario: Scenario,
+    baseCase: PriceCase,
+    baseProduct: ProductScenario,
+): string {
+    const rates = scenario.assumptions.refixRates;
+    if (rates.length === 0) return "";
+
+    const termMonths = scenario.borrowing.termYearsOptions[0] * 12;
+    const fixedMonths = (baseProduct.fixedTermYears ?? 0) * 12;
+    if (fixedMonths <= 0 || fixedMonths >= termMonths) return "";
+
+    const reviewYear = fixedMonths / 12;
+    const baseline = amortise({
+        principal: baseCase.loan,
+        termMonths,
+        segments: [{ rate: baseProduct.rate, months: 0 }],
+    });
+    const balanceAtReview = balanceAtMonth(baseline, fixedMonths);
+    const cheapest = Math.min(...rates);
+
+    const rows = rates.map((rate) => {
+        const schedule = amortise({
+            principal: baseCase.loan,
+            termMonths,
+            segments: [
+                { rate: baseProduct.rate, months: fixedMonths },
+                { rate, months: 0 },
+            ],
+        });
+        const afterReview = schedule.months.find(
+            (m) => m.month === fixedMonths + 1,
+        );
+        const cheapestSchedule = amortise({
+            principal: baseCase.loan,
+            termMonths,
+            segments: [
+                { rate: baseProduct.rate, months: fixedMonths },
+                { rate: cheapest, months: 0 },
+            ],
+        });
+
+        return [
+            percent(rate),
+            euro(afterReview?.payment),
+            euro(
+                (afterReview?.payment ?? 0) -
+                    (schedule.months[0]?.payment ?? 0),
+            ),
+            euro(schedule.totalInterest),
+            rate === cheapest
+                ? "—"
+                : `+${euro(schedule.totalInterest - cheapestSchedule.totalInterest)}`,
+        ];
+    });
+
+    return [
+        "## §. Rate review at year " + reviewYear,
+        "",
+        `${percent(baseProduct.rate)} holds for ${reviewYear} years, leaving ` +
+            `**${euro(balanceAtReview)}** outstanding. These are the options for the ` +
+            `remaining ${scenario.borrowing.termYearsOptions[0] - reviewYear} years.`,
+        "",
+        table(
+            [
+                "Rate from year " + (reviewYear + 1),
+                "Monthly",
+                "Change",
+                "Total interest",
+                `vs ${percent(cheapest)}`,
+            ],
+            rows,
+        ),
+        "",
+        `The spread across these is ${euro(
+            Math.max(
+                ...rates.map(
+                    (rate) =>
+                        amortise({
+                            principal: baseCase.loan,
+                            termMonths,
+                            segments: [
+                                { rate: baseProduct.rate, months: fixedMonths },
+                                { rate, months: 0 },
+                            ],
+                        }).totalInterest,
+                ),
+            ) -
+                Math.min(
+                    ...rates.map(
+                        (rate) =>
+                            amortise({
+                                principal: baseCase.loan,
+                                termMonths,
+                                segments: [
+                                    {
+                                        rate: baseProduct.rate,
+                                        months: fixedMonths,
+                                    },
+                                    { rate, months: 0 },
+                                ],
+                            }).totalInterest,
+                    ),
+                ),
+        )} — far more than any upgrade or overpayment decision in this report. ` +
+            `Whatever else happens, put a reminder in for mid-${reviewYear === 4 ? "2030" : "the review year"} ` +
+            "to shop the rate rather than roll onto whatever is offered.",
+        "",
+    ].join("\n");
+}
+
+function sectionSteppedCapacity(
+    scenario: Scenario,
+    baseCase: PriceCase,
+    baseProduct: ProductScenario,
+): string {
+    const stepped = scenario.payoff.steppedOverpayment;
+    if (!stepped) return "";
+
+    const termMonths = scenario.borrowing.termYearsOptions[0] * 12;
+    const segments = buildRateSegments(toProductLike(baseProduct), termMonths);
+    const allowance = baseProduct.overpaymentAllowance as
+        | OverpaymentAllowance
+        | undefined;
+
+    const base = amortise({ principal: baseCase.loan, termMonths, segments });
+    const first = stepped.steps.reduce(
+        (earliest, step) =>
+            step.fromMonth < earliest.fromMonth ? step : earliest,
+        stepped.steps[0],
+    );
+
+    const flat = amortise({
+        principal: baseCase.loan,
+        termMonths,
+        segments,
+        allowance,
+        monthlyOverpayment: first.monthlyAmount,
+    });
+    const withStep = amortise({
+        principal: baseCase.loan,
+        termMonths,
+        segments,
+        allowance,
+        overpaymentSchedule: stepped.steps,
+    });
+
+    const stepRows = [...stepped.steps]
+        .sort((a, b) => a.fromMonth - b.fromMonth)
+        .map((step) => [
+            `Month ${step.fromMonth}`,
+            months(step.fromMonth - 1) === "0m"
+                ? "from the start"
+                : `after ${months(step.fromMonth - 1)}`,
+            euro(step.monthlyAmount),
+        ]);
+
+    return [
+        "## §. If overpayment capacity steps up",
+        "",
+        `**${stepped.label}**`,
+        "",
+        table(["From", "That is", "Monthly overpayment"], stepRows),
+        "",
+        table(
+            ["Plan", "Clears in", "Total interest", "Interest saved"],
+            [
+                [
+                    "No overpayment",
+                    months(base.payoffMonth),
+                    euro(base.totalInterest),
+                    "—",
+                ],
+                [
+                    `${euro(first.monthlyAmount)}/month throughout`,
+                    months(flat.payoffMonth),
+                    euro(flat.totalInterest),
+                    euro(base.totalInterest - flat.totalInterest),
+                ],
+                [
+                    "Stepping up as above",
+                    months(withStep.payoffMonth),
+                    euro(withStep.totalInterest),
+                    euro(base.totalInterest - withStep.totalInterest),
+                ],
+            ],
+        ),
+        "",
+        "Stepping up brings the payoff forward by " +
+            `**${months(flat.payoffMonth - withStep.payoffMonth)}** against holding the ` +
+            "opening amount, and saves a further " +
+            `${euro(flat.totalInterest - withStep.totalInterest)}.`,
+        "",
+        allowance?.type === "percentOfBalance"
+            ? `The ${allowance.percent}%-of-balance allowance is generous enough that none of ` +
+              "this is constrained by it — worth confirming, because a flat-euro " +
+              "allowance would cap the stepped plan hard."
+            : "",
+        "",
+        "Treat the step as a plan, not a windfall. A second income that arrives " +
+            "and is immediately absorbed by spending does none of this; the saving " +
+            "only happens if the standing order goes up the month the income does.",
+        "",
+    ]
+        .filter((line, index, all) => line !== "" || all[index - 1] !== "")
+        .join("\n");
+}
+
+function sectionEnergyUpgrade(
+    scenario: Scenario,
+    baseCase: PriceCase,
+    baseProduct: ProductScenario,
+): string {
+    const upgrade = scenario.greenUpgrade;
+    if (!upgrade || (upgrade.phases.length === 0 && !upgrade.loan)) return "";
+
+    const termMonths = scenario.borrowing.termYearsOptions[0] * 12;
+    const segments = buildRateSegments(toProductLike(baseProduct), termMonths);
+    const schedule = amortise({
+        principal: baseCase.loan,
+        termMonths,
+        segments,
+    });
+
+    const lines: string[] = ["## §. The energy upgrade and what it funds", ""];
+
+    if (upgrade.phases.length > 0) {
+        const cost = summariseUpgradeCost(
+            upgrade.phases.map((phase) => ({
+                id: phase.id,
+                label: phase.label,
+                costLow: phase.costLow,
+                costHigh: phase.costHigh,
+                grant: phase.grant,
+            })),
+        );
+
+        lines.push(
+            table(
+                ["Phase", "When", "Cost", "Grant", "Net cost"],
+                cost.phases.map((phase, index) => [
+                    phase.label,
+                    upgrade.phases[index].when ?? "—",
+                    euroRange(phase.grossLow, phase.grossHigh),
+                    euro(phase.grant),
+                    euroRange(phase.netLow, phase.netHigh),
+                ]),
+            ),
+            "",
+            `Gross ${euroRange(cost.grossLow, cost.grossHigh)} · grants ${euro(cost.totalGrants)} · ` +
+                `**net ${euroRange(cost.netLow, cost.netHigh)}**.`,
+            "",
+        );
+
+        // Group by timing: the plan is phased, so the funding need is too.
+        const groups = new Map<string, UpgradePhaseCost[]>();
+        cost.phases.forEach((phase, index) => {
+            const when = upgrade.phases[index].when ?? "Unscheduled";
+            groups.set(when, [...(groups.get(when) ?? []), phase]);
+        });
+
+        const groupRows = [...groups.entries()].map(([when, phases]) => {
+            const sum = (pick: (p: UpgradePhaseCost) => number) =>
+                phases.reduce((total, phase) => total + pick(phase), 0);
+
+            return [
+                when,
+                euroRange(
+                    sum((p) => p.grossLow),
+                    sum((p) => p.grossHigh),
+                ),
+                euro(sum((p) => p.grant)),
+                euroRange(
+                    sum((p) => p.netLow),
+                    sum((p) => p.netHigh),
+                ),
+            ];
+        });
+
+        const biggestGroup = Math.max(
+            ...[...groups.values()].map((phases) =>
+                phases.reduce((total, phase) => total + phase.grossHigh, 0),
+            ),
+        );
+
+        lines.push(
+            "Grants are refunded **after** the works, so each phase has to be funded " +
+                "gross and the grant comes back later. The plan is phased, so that need " +
+                "arrives in instalments rather than all at once:",
+            "",
+            table(
+                ["When", "Gross to fund", "Grant back", "Net cost"],
+                groupRows,
+            ),
+            "",
+            `The largest single call is **${euro(biggestGroup)}** gross. That is the figure to ` +
+                "have available, not the " +
+                `${euro(cost.grossHigh)} total and not the ${euro(cost.netHigh)} net.`,
+            "",
+        );
+    }
+
+    if (upgrade.loan) {
+        const loanSummary = summariseSimpleLoan({
+            label: upgrade.loan.label,
+            principal: upgrade.loan.amount,
+            annualRate: upgrade.loan.ratePercent,
+            termMonths: Math.round(upgrade.loan.termYears * 12),
+            startMonth: upgrade.loan.startMonth,
+        });
+
+        const insurance = scenario.runningCosts
+            .filter(
+                (item) =>
+                    item.category === "insurance" ||
+                    item.category === "protection",
+            )
+            .reduce(
+                (sum, item) =>
+                    sum +
+                    (item.frequency === "annual"
+                        ? item.amount / 12
+                        : item.amount),
+                0,
+            );
+
+        const outgoings = projectCombinedOutgoings({
+            months: Math.min(termMonths, loanSummary.endMonth + 24),
+            mortgagePaymentForMonth: (month) =>
+                schedule.months.find((m) => m.month === month)?.payment ?? 0,
+            secondaryLoans: [
+                {
+                    label: loanSummary.label,
+                    principal: loanSummary.principal,
+                    annualRate: loanSummary.annualRate,
+                    termMonths: loanSummary.termMonths,
+                    startMonth: loanSummary.startMonth,
+                },
+            ],
+            fixedMonthlyCosts: insurance > 0 ? { Insurance: insurance } : {},
+        });
+
+        const loanYears = Math.ceil(loanSummary.termMonths / 12);
+        const yearRows = Array.from(
+            { length: loanYears + 1 },
+            (_, index) => index + 1,
+        ).map((year) => [
+            `Year ${year}`,
+            euro(averageOutgoing(outgoings, (year - 1) * 12 + 1, year * 12)),
+        ]);
+
+        lines.push(
+            `### ${loanSummary.label}: ${euro(loanSummary.principal)} at ${percent(loanSummary.annualRate)} over ${loanSummary.termMonths / 12} years`,
+            "",
+            `${euro(loanSummary.monthlyPayment)}/month, ${euro(loanSummary.totalInterest)} of interest in total. ` +
+                `At ${percent(loanSummary.annualRate)} it is cheaper money than the mortgage at ` +
+                `${percent(baseProduct.rate)}, so funding the works this way rather than from ` +
+                "savings leaves the deposit intact.",
+            "",
+            table(["", "Average monthly outgoing"], yearRows),
+            "",
+            ...outgoings.steps.map(
+                (step) =>
+                    `Month ${step.month}: ${euro(step.previousTotal)} → ${euro(step.newTotal)} ` +
+                    `(${step.change < 0 ? "−" : "+"}${euro(Math.abs(step.change))}, ${step.reason}).`,
+            ),
+            "",
+            "**The step down is the opportunity.** When the loan finishes you are already " +
+                `used to paying ${euro(outgoings.peakTotal)} a month. Redirecting that ` +
+                `${euro(loanSummary.monthlyPayment)} into the mortgage instead of absorbing it ` +
+                "is the single easiest overpayment decision you will get — it costs nothing " +
+                "you are not already paying.",
+            "",
+        );
+    }
+
+    return lines.join("\n");
+}
+
+function sectionValuationShortfall(
+    scenario: Scenario,
+    baseCase: PriceCase,
+): string {
+    const valuations = scenario.property.valuations;
+    if (valuations.length === 0) return "";
+
+    const results = calculateValuationShortfall({
+        purchasePrice: baseCase.price,
+        requestedLoan: baseCase.loan,
+        maxLtvPercent: scenario.borrowing.maxLtvPercent,
+        valuations: [...valuations].sort((a, b) => b - a),
+        plannedDepositCash: baseCase.deposit,
+    });
+
+    const safeFloor = baseCase.loan / (scenario.borrowing.maxLtvPercent / 100);
+    const worst = results.at(-1);
+
+    return [
+        "## §. If the valuation comes in low",
+        "",
+        `The lender advances ${percent(scenario.borrowing.maxLtvPercent, 0)} of the **lower** of ` +
+            `price and valuation. Borrowing ${euro(baseCase.loan)} against a ` +
+            `${euro(baseCase.price)} price means a valuation above ` +
+            `**${euro(safeFloor)}** changes nothing.`,
+        "",
+        table(
+            [
+                "Valuation",
+                "Lender will advance",
+                "Deposit required",
+                "Extra cash needed",
+            ],
+            results.map((result) => [
+                euro(result.valuation),
+                euro(result.maxLoan),
+                euro(result.depositRequired),
+                result.shortfall === 0
+                    ? "✓ none"
+                    : `⚠ ${euro(result.shortfall)}`,
+            ]),
+        ),
+        "",
+        "This is what the large deposit buys: it absorbs a valuation down to " +
+            `${euro(safeFloor)} without a euro of extra cash. At 10% down the same ` +
+            "valuation risk would land immediately and in full.",
+        "",
+        worst && worst.shortfall > 0
+            ? `The exposure is capped and known: at ${euro(worst.valuation)} you would need ` +
+              `${euro(worst.shortfall)} more. Worth agreeing with the family in advance who ` +
+              "covers that, rather than discovering it a week before closing."
+            : "",
+        "",
+    ]
+        .filter((line, index, all) => line !== "" || all[index - 1] !== "")
+        .join("\n");
 }
 
 function sectionOpenQuestions(scenario: Scenario): string {
@@ -1408,6 +1906,19 @@ function sectionOpenQuestions(scenario: Scenario): string {
         ...scenario.openQuestions.map((q) => `- ${q}`),
         "",
     ].join("\n");
+}
+
+/**
+ * Renumber `## N.` and `## §.` headings sequentially.
+ *
+ * Sections are skipped when a scenario omits their inputs, so the numbers have
+ * to be derived from what actually rendered rather than written into each
+ * section. Sections 1-3 always render, which keeps cross-references to them
+ * valid.
+ */
+function numberSections(report: string): string {
+    let next = 1;
+    return report.replace(/^## (?:§|\d+)\. /gm, () => `## ${next++}. `);
 }
 
 function buildReport(scenario: Scenario): string {
@@ -1436,7 +1947,7 @@ function buildReport(scenario: Scenario): string {
         "",
     ].join("\n");
 
-    return [
+    const report = [
         header,
         sectionCostOfBorrowing(scenario, priceCases),
         sectionFixLength(scenario, baseCase),
@@ -1446,16 +1957,22 @@ function buildReport(scenario: Scenario): string {
         sectionSwitchValue(scenario, baseCase, baseProduct),
         sectionRunningCosts(scenario, baseCase, baseProduct),
         sectionCashAndCeiling(scenario, priceCases),
+        sectionRateReview(scenario, baseCase, baseProduct),
         sectionOverpaymentLadder(scenario, baseCase, baseProduct),
+        sectionSteppedCapacity(scenario, baseCase, baseProduct),
         sectionDepositStrategies(scenario, baseCase, baseProduct),
         sectionOverpaymentEffect(scenario, baseCase, baseProduct),
         sectionLumpSumTiming(scenario, baseCase, baseProduct),
+        sectionEnergyUpgrade(scenario, baseCase, baseProduct),
         sectionPensionComparison(scenario, baseProduct),
         sectionEquityOutlook(scenario, baseCase, baseProduct),
+        sectionValuationShortfall(scenario, baseCase),
         sectionOpenQuestions(scenario),
     ]
         .filter(Boolean)
         .join("\n");
+
+    return numberSections(report);
 }
 
 async function main(): Promise<void> {

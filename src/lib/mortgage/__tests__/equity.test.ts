@@ -203,6 +203,52 @@ describe("projectTradeUpPosition", () => {
         expect(position.nextPurchaseLimitedBy).toBe("deposit");
     });
 
+    it("adds accumulated savings to the deposit", () => {
+        const [without] = projectTradeUpPosition(base);
+        const [with_] = projectTradeUpPosition({
+            ...base,
+            monthlySaving: 2000,
+        });
+
+        // Five years at €2,000 a month.
+        expect(with_.savings).toBe(120_000);
+        expect(without.savings).toBe(0);
+        expect(with_.depositAvailable).toBeCloseTo(
+            without.depositAvailable + 120_000,
+            6,
+        );
+    });
+
+    it("lifts the reachable purchase price with savings", () => {
+        const [without] = projectTradeUpPosition({
+            ...base,
+            maxBorrowing: 330_000,
+        });
+        const [with_] = projectTradeUpPosition({
+            ...base,
+            maxBorrowing: 330_000,
+            monthlySaving: 2000,
+        });
+
+        expect(with_.nextPurchasePower).toBeGreaterThan(
+            without.nextPurchasePower,
+        );
+    });
+
+    it("lets savings rescue a deposit wiped out by a crash", () => {
+        const [position] = projectTradeUpPosition({
+            ...base,
+            annualGrowthPercent: -15,
+            atYears: [1],
+            monthlySaving: 2000,
+        });
+
+        expect(position.netProceeds).toBeLessThan(0);
+        // €24,000 saved, less the negative equity.
+        expect(position.depositAvailable).toBeGreaterThan(0);
+        expect(position.nextPurchasePower).toBeGreaterThan(0);
+    });
+
     it("carries the growth assumption through for labelling", () => {
         const [position] = projectTradeUpPosition(base);
 

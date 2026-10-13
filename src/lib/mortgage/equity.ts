@@ -73,7 +73,11 @@ export interface TradeUpPosition {
     equity: number;
     /** Equity left after selling costs. */
     netProceeds: number;
-    /** Highest next purchase price the proceeds and borrowing together support. */
+    /** Cash saved separately by this point. */
+    savings: number;
+    /** Net proceeds plus savings: the deposit actually available. */
+    depositAvailable: number;
+    /** Highest next purchase price the deposit and borrowing together support. */
     nextPurchasePower: number;
     /** Which limit sets that price. */
     nextPurchaseLimitedBy: "deposit" | "borrowing";
@@ -103,11 +107,18 @@ export function projectTradeUpPosition(params: {
      * reachable once equity has built up.
      */
     maxBorrowing?: number;
+    /**
+     * Cash saved each month alongside the mortgage, which adds to the deposit
+     * on a trade-up. Leaving it out understates the position materially over a
+     * five-year horizon.
+     */
+    monthlySaving?: number;
 }): TradeUpPosition[] {
     const {
         sellingCostPercent,
         nextPurchaseLtvPercent,
         maxBorrowing,
+        monthlySaving = 0,
         ...equityParams
     } = params;
 
@@ -116,7 +127,8 @@ export function projectTradeUpPosition(params: {
     return projectEquity(equityParams).map((point) => {
         const netProceeds =
             point.equity - (point.propertyValue * sellingCostPercent) / 100;
-        const deposit = Math.max(0, netProceeds);
+        const savings = monthlySaving * point.year * 12;
+        const deposit = Math.max(0, netProceeds + savings);
 
         // What the deposit alone supports at the given LTV, against what the
         // deposit plus the lender's maximum supports.
@@ -133,6 +145,8 @@ export function projectTradeUpPosition(params: {
             balance: point.balance,
             equity: point.equity,
             netProceeds,
+            savings,
+            depositAvailable: deposit,
             nextPurchasePower: Math.min(byDeposit, byBorrowing),
             nextPurchaseLimitedBy:
                 byBorrowing < byDeposit ? "borrowing" : "deposit",

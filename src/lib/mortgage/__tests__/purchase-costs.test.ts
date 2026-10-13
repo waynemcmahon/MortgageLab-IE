@@ -4,6 +4,7 @@ import {
     calculateCashToClose,
     calculateClosingCosts,
     calculateContingencyExposure,
+    calculateValuationShortfall,
     findMaxAffordablePrice,
 } from "@/lib/mortgage/purchase-costs";
 import type { Contingency, CostItem } from "@/lib/schemas/scenario";
@@ -237,5 +238,73 @@ describe("findMaxAffordablePrice", () => {
         });
 
         expect(result.loanAtMaxPrice).toBeLessThanOrEqual(330_000);
+    });
+});
+
+describe("calculateValuationShortfall", () => {
+    // A €400,000 purchase with a 20% deposit: borrowing €320,000 against a
+    // lender limit of 90%, so the limit only bites once the valuation drops
+    // below €355,556.
+    const base = {
+        purchasePrice: 400_000,
+        requestedLoan: 320_000,
+        maxLtvPercent: 90,
+        plannedDepositCash: 80_000,
+    };
+
+    it("leaves a large deposit unaffected while the lender's limit still covers the loan", () => {
+        const [result] = calculateValuationShortfall({
+            ...base,
+            valuations: [360_000],
+        });
+
+        // 90% of €360,000 is €324,000, still above the €320,000 wanted.
+        expect(result.shortfall).toBe(0);
+        expect(result.coveredByPlannedCash).toBe(true);
+    });
+
+    it("prices the shortfall once the limit bites", () => {
+        const [result] = calculateValuationShortfall({
+            ...base,
+            valuations: [340_000],
+        });
+
+        // 90% of €340,000 is €306,000: €14,000 short.
+        expect(result.maxLoan).toBe(306_000);
+        expect(result.shortfall).toBe(14_000);
+        expect(result.coveredByPlannedCash).toBe(false);
+    });
+
+    it("grows the shortfall as the valuation falls", () => {
+        const results = calculateValuationShortfall({
+            ...base,
+            valuations: [360_000, 340_000, 320_000],
+        });
+        const shortfalls = results.map((r) => r.shortfall);
+
+        expect(shortfalls).toEqual([0, 14_000, 32_000]);
+    });
+
+    it("raises the deposit required by exactly the shortfall", () => {
+        const [full, low] = calculateValuationShortfall({
+            ...base,
+            valuations: [400_000, 320_000],
+        });
+
+        expect(low.depositRequired - full.depositRequired).toBeCloseTo(
+            low.shortfall,
+            6,
+        );
+    });
+
+    it("uses the price, not the valuation, when the valuation comes in high", () => {
+        const [result] = calculateValuationShortfall({
+            ...base,
+            valuations: [500_000],
+        });
+
+        // Lenders advance on the lower of the two.
+        expect(result.maxLoan).toBe(360_000);
+        expect(result.shortfall).toBe(0);
     });
 });

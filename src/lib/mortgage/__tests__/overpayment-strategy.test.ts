@@ -6,6 +6,7 @@ import {
     balanceAtMonth,
     findLtvCrossingMonth,
     ltvPercent,
+    overpaymentForMonth,
     type RateSegment,
     rateForMonth,
     requiredLumpSumForLtv,
@@ -242,6 +243,66 @@ describe("amortise", () => {
         expect(result.months[24].overpayment).toBe(500);
     });
 
+    it("steps the overpayment up on a schedule", () => {
+        const result = amortise({
+            principal: LOAN,
+            termMonths: TERM,
+            segments: flatRate,
+            overpaymentSchedule: [
+                { fromMonth: 1, monthlyAmount: 200 },
+                { fromMonth: 13, monthlyAmount: 700 },
+            ],
+        });
+
+        expect(result.months[0].overpayment).toBe(200);
+        expect(result.months[11].overpayment).toBe(200);
+        expect(result.months[12].overpayment).toBe(700);
+    });
+
+    it("overrides monthlyOverpayment when a schedule is given", () => {
+        const result = amortise({
+            principal: LOAN,
+            termMonths: TERM,
+            segments: flatRate,
+            monthlyOverpayment: 999,
+            overpaymentSchedule: [{ fromMonth: 1, monthlyAmount: 100 }],
+        });
+
+        expect(result.months[0].overpayment).toBe(100);
+    });
+
+    it("overpays nothing before the schedule's first step", () => {
+        const result = amortise({
+            principal: LOAN,
+            termMonths: TERM,
+            segments: flatRate,
+            overpaymentSchedule: [{ fromMonth: 25, monthlyAmount: 500 }],
+        });
+
+        expect(result.months[23].overpayment).toBe(0);
+        expect(result.months[24].overpayment).toBe(500);
+    });
+
+    it("brings the payoff forward when capacity steps up", () => {
+        const steady = amortise({
+            principal: LOAN,
+            termMonths: TERM,
+            segments: flatRate,
+            monthlyOverpayment: 200,
+        });
+        const stepped = amortise({
+            principal: LOAN,
+            termMonths: TERM,
+            segments: flatRate,
+            overpaymentSchedule: [
+                { fromMonth: 1, monthlyAmount: 200 },
+                { fromMonth: 13, monthlyAmount: 700 },
+            ],
+        });
+
+        expect(stepped.payoffMonth).toBeLessThan(steady.payoffMonth);
+    });
+
     it("lowers the payment instead of the term under reducePayment", () => {
         const reduceTerm = amortise({
             principal: LOAN,
@@ -437,5 +498,41 @@ describe("solveMonthlyOverpaymentForLtv", () => {
 
         expect(result.baselineLtvPercent).toBeGreaterThan(80);
         expect(result.baselineLtvPercent).toBeLessThan(90);
+    });
+});
+
+describe("overpaymentForMonth", () => {
+    const schedule = [
+        { fromMonth: 1, monthlyAmount: 200 },
+        { fromMonth: 13, monthlyAmount: 700 },
+        { fromMonth: 61, monthlyAmount: 1000 },
+    ];
+
+    it("returns the amount in force for the month", () => {
+        expect(overpaymentForMonth(schedule, 1)).toBe(200);
+        expect(overpaymentForMonth(schedule, 12)).toBe(200);
+        expect(overpaymentForMonth(schedule, 13)).toBe(700);
+        expect(overpaymentForMonth(schedule, 60)).toBe(700);
+        expect(overpaymentForMonth(schedule, 61)).toBe(1000);
+    });
+
+    it("returns zero before the first step", () => {
+        expect(
+            overpaymentForMonth([{ fromMonth: 13, monthlyAmount: 500 }], 12),
+        ).toBe(0);
+    });
+
+    it("does not require the schedule to be sorted", () => {
+        const unsorted = [
+            { fromMonth: 61, monthlyAmount: 1000 },
+            { fromMonth: 1, monthlyAmount: 200 },
+            { fromMonth: 13, monthlyAmount: 700 },
+        ];
+
+        expect(overpaymentForMonth(unsorted, 20)).toBe(700);
+    });
+
+    it("returns zero for an empty schedule", () => {
+        expect(overpaymentForMonth([], 10)).toBe(0);
     });
 });

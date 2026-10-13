@@ -55,6 +55,12 @@ All amounts are in **euros**. Rates are percentages, so `3.6` means 3.6%.
 | `payoff.depositStrategies`       | Deposit sizes at one price — e.g. 80% LTV all-cash against 90% plus a later lump sum. |
 | `payoff.lumpSum`                 | One amount, tested at several points in the term, to price the cost of waiting. |
 | `payoff.pension`                 | Tax relief and expected return, for the overpay-or-pension comparison.          |
+| `payoff.steppedOverpayment`      | An overpayment that changes part-way — a second income arriving, say.           |
+| `borrowing.plannedLtvPercent`    | The LTV you are actually taking, when it is below the lender's limit. Sets the loan; `maxLtvPercent` stays the lender's limit for valuation maths. |
+| `assumptions.refixRates`         | Absolute rates to rerun the post-fix term at. Clearer than shocks when the candidates are known. |
+| `greenUpgrade.phases`            | A phased works plan, costed gross and net of grants.                            |
+| `greenUpgrade.loan`              | A loan funding the works, shown alongside the mortgage as a combined outgoing.   |
+| `equity.monthlySaving`           | Cash saved alongside, which adds to the deposit on a trade-up.                   |
 | `equity`                         | House price growth rates and horizons, for equity and trade-up projections.     |
 
 ### Ranges
@@ -62,6 +68,12 @@ All amounts are in **euros**. Rates are percentages, so `3.6` means 3.6%.
 `amount` is the low end and `amountHigh` the high end of a quoted range. The
 report shows both, so a €8,000-€18,000 septic tank is carried as a range
 rather than a single invented number.
+
+## Section numbering
+
+Sections are numbered from what actually renders, so a scenario that omits
+`greenUpgrade` does not leave a gap. Sections 1 to 3 always render, which keeps
+the report's own cross-references valid.
 
 ## What the report answers
 
@@ -84,5 +96,9 @@ Add any of `payoff` or `equity` and the report gains further sections:
 - What delaying a lump sum costs
 - Overpaying against a pension contribution, after tax relief
 - Equity and what a trade-up would actually fund
+- The rate review at the end of a fix, at each candidate rate
+- A capacity that steps up part-way through
+- A phased energy upgrade, its grants, and a loan running beside the mortgage
+- What a valuation below the agreed price costs in cash
 
 Leave them out and those sections are skipped.

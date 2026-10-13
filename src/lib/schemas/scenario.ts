@@ -80,7 +80,14 @@ export type PropertyScenario = z.infer<typeof PropertySchema>;
 export const BorrowingSchema = z.object({
     /** Hard cap from the lender's assessment, in euros. */
     borrowingCap: z.number().positive(),
+    /** The lender's LTV limit, used for valuation-shortfall maths. */
     maxLtvPercent: z.number().min(1).max(100).default(90),
+    /**
+     * The LTV actually being taken, when it is below the lender's limit - e.g.
+     * putting a 20% deposit in when 10% would be allowed. Sets the loan for the
+     * whole report. Falls back to `maxLtvPercent`.
+     */
+    plannedLtvPercent: z.number().min(1).max(100).optional(),
     /** Terms to test, in years. */
     termYearsOptions: z.array(z.number().int().positive()).min(1),
     /** LTV a switcher lender requires, the overpayment target. */
@@ -129,10 +136,34 @@ export const ProductSchema = z.object({
 });
 export type ProductScenario = z.infer<typeof ProductSchema>;
 
+export const UpgradePhaseSchema = z.object({
+    id: z.string(),
+    label: z.string(),
+    costLow: z.number().nonnegative(),
+    costHigh: z.number().nonnegative(),
+    /** Grant refunded after the works, so the gross still has to be funded. */
+    grant: z.number().nonnegative().default(0),
+    when: z.string().optional(),
+});
+export type UpgradePhaseScenario = z.infer<typeof UpgradePhaseSchema>;
+
 export const GreenUpgradeSchema = z.object({
     /** Cost of the works after grants, in euros. */
     netCost: z.number().nonnegative(),
     grantsAvailable: z.number().nonnegative().default(0),
+    /** A phased plan, costed gross and net of grants. */
+    phases: z.array(UpgradePhaseSchema).default([]),
+    /** A loan taken to fund the works, running alongside the mortgage. */
+    loan: z
+        .object({
+            label: z.string().default("Energy loan"),
+            amount: z.number().positive(),
+            ratePercent: z.number().positive(),
+            termYears: z.number().positive(),
+            /** Month of the mortgage the loan starts. */
+            startMonth: z.number().int().positive().default(1),
+        })
+        .optional(),
     /** Rate reduction unlocked at refix, in percentage points. */
     rateReduction: z.number().nonnegative(),
     /** Expected monthly energy saving from the upgrade, in euros. */
@@ -181,6 +212,20 @@ export const PayoffOptionsSchema = z.object({
     effectComparisonAmount: z.number().positive().optional(),
     /** Deposit sizes to compare at a single purchase price. */
     depositStrategies: z.array(DepositStrategySchema).default([]),
+    /** An overpayment that changes part-way, e.g. a second income arriving. */
+    steppedOverpayment: z
+        .object({
+            label: z.string(),
+            steps: z
+                .array(
+                    z.object({
+                        fromMonth: z.number().int().positive(),
+                        monthlyAmount: z.number().nonnegative(),
+                    }),
+                )
+                .min(1),
+        })
+        .optional(),
     pension: PensionComparisonSchema.optional(),
 });
 export type PayoffOptions = z.infer<typeof PayoffOptionsSchema>;
@@ -193,6 +238,10 @@ export const EquityOutlookSchema = z.object({
     sellingCostPercent: z.number().nonnegative().default(2),
     /** Max LTV on the next purchase, which sets how far the deposit stretches. */
     nextPurchaseLtvPercent: z.number().min(1).max(100).default(90),
+    /** Cash saved each month, which adds to the deposit on a trade-up. */
+    monthlySaving: z.number().nonnegative().default(0),
+    /** A trade-up price to test the position against. */
+    targetPrice: z.number().positive().optional(),
 });
 export type EquityOutlook = z.infer<typeof EquityOutlookSchema>;
 
@@ -206,6 +255,11 @@ export const AssumptionsSchema = z.object({
     switcherCashback: z.number().nonnegative().default(0),
     /** Rate assumed available on switching at the target LTV. */
     switchTargetRate: z.number().positive().optional(),
+    /**
+     * Absolute rates to rerun the post-fix term at, as percentages. Clearer
+     * than shocks when the candidate rates are already known.
+     */
+    refixRates: z.array(z.number().positive()).default([]),
 });
 export type Assumptions = z.infer<typeof AssumptionsSchema>;
 

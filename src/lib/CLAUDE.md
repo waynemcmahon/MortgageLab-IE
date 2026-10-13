@@ -55,7 +55,7 @@ Self-build mortgages have staged drawdowns. Key concepts:
 
 ### Scenario Analysis Modules
 
-Six modules support whole-purchase analysis, driven by a scenario file
+Seven modules support whole-purchase analysis, driven by a scenario file
 (`schemas/scenario.ts`) rather than the simulate store. They are **unit-agnostic**:
 pass euros and you get euros back. Rates are percentages, so `3.6` means 3.6%.
 
@@ -67,6 +67,7 @@ pass euros and you get euros back. Rates are percentages, so `3.6` means 3.6%.
 | `strategy.ts`            | `calculateProductCost()`, `assessProductRobustness()`, `analyseSwitch()`, `calculateGreenUpgradePayback()` |
 | `payoff-options.ts`      | `compareOverpaymentLadder()`, `compareLumpSumTiming()`, `compareOverpaymentEffects()`, `compareDepositStrategies()`, `compareOverpaymentVsPension()` |
 | `equity.ts`              | `projectEquity()`, `projectTradeUpPosition()`, `projectPropertyValue()` |
+| `secondary-loan.ts`      | `summariseSimpleLoan()`, `projectCombinedOutgoings()`, `summariseUpgradeCost()` |
 
 Gotchas:
 
@@ -106,6 +107,21 @@ Gotchas:
   contribution limits, employer match, Standard Fund Threshold or fund charges,
   and it says nothing about the mortgage return being certain where the
   pension's is not.
+- `amortise()`'s `overpaymentSchedule` supersedes `monthlyOverpayment` and
+  `overpaymentStartMonth` entirely - it does not add to them. Use it for a
+  capacity that steps part-way through (a second income, or a short loan
+  finishing and freeing its payment).
+- `summariseUpgradeCost()` separates `upfrontFunding` (gross, since grants are
+  refunded after the works) from `netLow`/`netHigh`. Reporting the total gross
+  as one upfront call overstates it when the plan is phased over years - group
+  by timing first. A phase whose grant exceeds its cost nets to zero, not to a
+  profit.
+- `projectCombinedOutgoings()` attributes a step to a loan starting or
+  finishing where it can, and otherwise to the mortgage payment changing. Pass
+  `mortgagePaymentForMonth` from a real schedule so a rate change shows up.
+- `projectTradeUpPosition()`'s `monthlySaving` and the overpayment comparisons
+  draw on the **same budget**. A report that shows both without saying so
+  implies the money can be spent twice.
 
 ## Utils Overview
 
@@ -155,7 +171,7 @@ Unit tests live in `__tests__/` directories alongside source files. Run with `bu
 
 | Directory             | What's tested                                            |
 |-----------------------|----------------------------------------------------------|
-| mortgage/__tests__/   | payments, aprc, breakeven, overpayments, simulation, running-costs, purchase-costs, overpayment-strategy, strategy, payoff-options, equity |
+| mortgage/__tests__/   | payments, aprc, breakeven, overpayments, simulation, running-costs, purchase-costs, overpayment-strategy, strategy, payoff-options, equity, secondary-loan |
 | utils/__tests__/      | currency, date, term, fees, borrowing, cn, path          |
 | share/__tests__/      | URL compression (common, custom-rates, custom-perks)     |
 | stores/simulate/__tests__/ | simulate-compare validation and state                |

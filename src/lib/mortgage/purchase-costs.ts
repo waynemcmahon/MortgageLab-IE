@@ -251,3 +251,59 @@ export function findMaxAffordablePrice(params: {
         bufferAtMaxPrice: bestBuffer,
     };
 }
+
+export interface ValuationShortfall {
+    valuation: number;
+    /** Most the lender will advance: its LTV limit applied to the valuation. */
+    maxLoan: number;
+    /** Loan actually wanted. */
+    requestedLoan: number;
+    /** Extra cash needed because the loan has to shrink. Zero when it does not. */
+    shortfall: number;
+    /** Total deposit required at this valuation. */
+    depositRequired: number;
+    /** True when the planned cash still covers it. */
+    coveredByPlannedCash: boolean;
+}
+
+/**
+ * What a low valuation costs in cash.
+ *
+ * Lenders advance a share of the **lower of price and valuation**, so a
+ * valuation below the agreed price does not reduce what you pay - it just
+ * moves the difference onto your deposit. A large deposit absorbs this: the
+ * loan only has to shrink once the lender's limit on the valuation falls below
+ * the loan you wanted.
+ */
+export function calculateValuationShortfall(params: {
+    purchasePrice: number;
+    requestedLoan: number;
+    maxLtvPercent: number;
+    valuations: number[];
+    /** Cash earmarked for the deposit, to say whether each case is covered. */
+    plannedDepositCash: number;
+}): ValuationShortfall[] {
+    const {
+        purchasePrice,
+        requestedLoan,
+        maxLtvPercent,
+        valuations,
+        plannedDepositCash,
+    } = params;
+
+    return valuations.map((valuation) => {
+        const basis = Math.min(purchasePrice, valuation);
+        const maxLoan = (basis * maxLtvPercent) / 100;
+        const loan = Math.min(requestedLoan, maxLoan);
+        const depositRequired = purchasePrice - loan;
+
+        return {
+            valuation,
+            maxLoan,
+            requestedLoan,
+            shortfall: Math.max(0, requestedLoan - maxLoan),
+            depositRequired,
+            coveredByPlannedCash: depositRequired <= plannedDepositCash,
+        };
+    });
+}
