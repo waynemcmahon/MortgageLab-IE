@@ -107,8 +107,11 @@ export const BorrowingSchema = z.object({
      * derived from an LTV. Takes precedence over `plannedLtvPercent`.
      */
     loanAmount: z.number().positive().optional(),
-    /** LTV a switcher lender requires, the overpayment target. */
-    switchingLtvPercent: z.number().min(1).max(100).default(80),
+    /**
+     * LTV a switcher lender requires, the overpayment target. `null` when no
+     * LTV target is being worked toward; the sections built on it are skipped.
+     */
+    switchingLtvPercent: z.number().min(1).max(100).nullable().default(80),
 });
 export type BorrowingScenario = z.infer<typeof BorrowingSchema>;
 
@@ -274,6 +277,31 @@ export const PayoffOptionsSchema = z.object({
             marginalTaxPercent: z.number().min(0).max(100),
             /** Month of the mortgage the money arrives. */
             atMonth: z.number().int().positive(),
+        })
+        .optional(),
+    /**
+     * Whole payoff plans to compare end to end: what goes in during the fix,
+     * as a lump sum when it ends, and each month afterwards.
+     */
+    plans: z
+        .array(
+            z.object({
+                label: z.string(),
+                monthlyDuringFix: z.number().nonnegative().default(0),
+                lumpAtReview: z.number().nonnegative().default(0),
+                monthlyAfterFix: z.number().nonnegative().default(0),
+            }),
+        )
+        .default([]),
+    /** Investing the money instead of overpaying, after tax. */
+    investing: z
+        .object({
+            monthlyAmount: z.number().positive(),
+            years: z.number().int().positive().default(20),
+            /** Annual returns, before tax, to show the outcome at. */
+            returnsPercent: z.array(z.number()).min(1),
+            exitTaxPercent: z.number().min(0).max(100).default(38),
+            deemedDisposalYears: z.number().int().positive().default(8),
         })
         .optional(),
     /** Deposit sizes to compare at a single purchase price. */

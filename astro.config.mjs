@@ -30,6 +30,17 @@ function serveDataFolder() {
     };
 }
 
+/** Short commit hash, from the host's build environment or from git. */
+function buildCommit() {
+    const fromHost = process.env.VERCEL_GIT_COMMIT_SHA;
+    if (fromHost) return fromHost.slice(0, 7);
+    try {
+        return execSync("git rev-parse --short HEAD").toString().trim();
+    } catch {
+        return "unknown";
+    }
+}
+
 // https://astro.build/config
 export default defineConfig({
     site: "https://www.mortgagelab.ie",
@@ -40,9 +51,7 @@ export default defineConfig({
     vite: {
         define: {
             __BUILD_TIME__: Date.now(),
-            __BUILD_COMMIT__: JSON.stringify(
-                execSync("git rev-parse --short HEAD").toString().trim(),
-            ),
+            __BUILD_COMMIT__: JSON.stringify(buildCommit()),
         },
         plugins: [tailwindcss(), serveDataFolder()],
         build: {
@@ -61,6 +70,11 @@ export default defineConfig({
                             if (id.includes("@radix-ui")) {
                                 return "radix";
                             }
+                        }
+
+                        // Scenario report - only the /scenario page needs it
+                        if (id.includes("/lib/scenario/")) {
+                            return "scenario";
                         }
 
                         // Core library

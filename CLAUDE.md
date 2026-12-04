@@ -33,6 +33,8 @@ React components (src/components/) should be thin presentation layers. Extract p
 
 **Personal data**: `scenarios/*.local.json` and `scenarios/reports/` are gitignored and hold real salary, savings and address data. Never move that content into a tracked file, a test fixture, a commit message or a PR body. `scenarios/example.json` is the only tracked scenario and its data is fictional.
 
+**Publishing a scenario**: `/scenario` can ship one scenario with the site, but only as ciphertext. `SCENARIO_JSON` and `SCENARIO_PASSWORD` come from the host's build environment and are read in `src/pages/scenario.astro` frontmatter (build time only). Never pass the plaintext or the password to an island prop, a `PUBLIC_` variable or a committed file - check with `grep -r` over `dist/` after a build.
+
 ## Key Directories
 
 - src/lib/ - Business logic (see @src/lib/CLAUDE.md)

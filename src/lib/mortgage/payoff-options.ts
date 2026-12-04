@@ -461,3 +461,165 @@ export function balanceAtYear(
 ): number {
     return balanceAtMonth(result, year * 12);
 }
+
+/**
+ * How investment growth is taxed.
+ * - `exitTax`: Irish funds and ETFs. Tax on the gain at disposal, and on a
+ *   deemed disposal every `deemedDisposalYears` from each purchase, with no
+ *   loss relief and no annual exemption.
+ * - `cgt`: directly held shares. Tax on the gain at disposal, less one annual
+ *   exemption. Dividends, taxed as income along the way, are not modelled.
+ */
+export type InvestmentTax =
+    | { type: "exitTax"; ratePercent: number; deemedDisposalYears?: number }
+    | { type: "cgt"; ratePercent: number; annualExemption?: number };
+
+export interface InvestmentOutcome {
+    annualReturnPercent: number;
+    contributed: number;
+    /** Tax paid along the way and at the end. */
+    taxPaid: number;
+    /** What is left after all tax. */
+    netValue: number;
+}
+
+/**
+ * The after-tax value of a monthly investment.
+ *
+ * Under exit tax each month's purchase is its own lot: the gain is taxed at
+ * every deemed-disposal anniversary of that purchase, paid out of the holding,
+ * and again on what has built up since when the horizon is reached.
+ */
+export function investmentValueAfterTax(params: {
+    monthlyAmount: number;
+    annualReturnPercent: number;
+    years: number;
+    tax: InvestmentTax;
+}): InvestmentOutcome {
+    const { monthlyAmount, annualReturnPercent, years, tax } = params;
+    const horizon = years * 12;
+    const growth = 1 + annualReturnPercent / 100 / 12;
+    const contributed = monthlyAmount * horizon;
+
+    if (tax.type === "cgt") {
+        let gross = 0;
+        for (let month = 1; month <= horizon; month++) {
+            gross += monthlyAmount * growth ** (horizon - month);
+        }
+        const taxable = Math.max(
+            0,
+            gross - contributed - (tax.annualExemption ?? 0),
+        );
+        const taxPaid = (taxable * tax.ratePercent) / 100;
+
+        return {
+            annualReturnPercent,
+            contributed,
+            taxPaid,
+            netValue: gross - taxPaid,
+        };
+    }
+
+    const rate = tax.ratePercent / 100;
+    const block = (tax.deemedDisposalYears ?? 0) * 12;
+    let netValue = 0;
+    let taxPaid = 0;
+
+    for (let month = 1; month <= horizon; month++) {
+        let value = monthlyAmount;
+        let basis = monthlyAmount;
+        let age = horizon - month;
+
+        // Deemed disposals: tax the gain, pay it from the lot, reset the basis.
+        while (block > 0 && age >= block) {
+            value *= growth ** block;
+            const due = Math.max(0, value - basis) * rate;
+            value -= due;
+            taxPaid += due;
+            basis = value;
+            age -= block;
+        }
+
+        value *= growth ** age;
+        const due = Math.max(0, value - basis) * rate;
+        taxPaid += due;
+        netValue += value - due;
+    }
+
+    return { annualReturnPercent, contributed, taxPaid, netValue };
+}
+
+export interface InvestingComparison {
+    monthlyAmount: number;
+    years: number;
+    mortgageRate: number;
+    /** Value of overpaying: the same money compounded at the mortgage rate. */
+    mortgageValue: number;
+    outcomes: Array<
+        InvestmentOutcome & {
+            /** Positive when investing ends up ahead of overpaying. */
+            advantage: number;
+            investingWins: boolean;
+        }
+    >;
+    /** Return, before tax, at which investing matches overpaying. */
+    breakevenReturnPercent?: number;
+}
+
+/**
+ * Overpaying the mortgage against investing the same money, after tax.
+ *
+ * Overpaying earns the mortgage rate, tax-free and with certainty. Investing
+ * has to beat that after tax, and its return is neither known nor smooth - so
+ * the comparison is shown across a range of returns rather than at one.
+ */
+export function compareOverpaymentVsInvesting(params: {
+    monthlyAmount: number;
+    mortgageRate: number;
+    years: number;
+    returnsPercent: number[];
+    tax: InvestmentTax;
+}): InvestingComparison {
+    const { monthlyAmount, mortgageRate, years, returnsPercent, tax } = params;
+    const mortgageValue = futureValueOfMonthlyContribution(
+        monthlyAmount,
+        mortgageRate,
+        years,
+    );
+
+    const netAt = (annualReturnPercent: number) =>
+        investmentValueAfterTax({
+            monthlyAmount,
+            annualReturnPercent,
+            years,
+            tax,
+        });
+
+    let breakevenReturnPercent: number | undefined;
+    let low = 0;
+    let high = 30;
+    if (netAt(high).netValue >= mortgageValue) {
+        for (let i = 0; i < BISECTION_ITERATIONS; i++) {
+            const mid = (low + high) / 2;
+            if (netAt(mid).netValue < mortgageValue) low = mid;
+            else high = mid;
+        }
+        breakevenReturnPercent = high;
+    }
+
+    return {
+        monthlyAmount,
+        years,
+        mortgageRate,
+        mortgageValue,
+        outcomes: returnsPercent.map((annualReturnPercent) => {
+            const outcome = netAt(annualReturnPercent);
+            return {
+                ...outcome,
+                advantage: outcome.netValue - mortgageValue,
+                investingWins: outcome.netValue > mortgageValue,
+            };
+        }),
+        breakevenReturnPercent,
+    };
+}

@@ -51,6 +51,7 @@ export const NAV_ITEMS = [
     },
     { label: "Rates", href: "/rates", icon: "TrendingUp" },
     { label: "Simulator", href: "/simulate", icon: "LineChart" },
+    { label: "My Scenario", href: "/scenario", icon: "Home" },
 ] as const;
 
 export const AUTHOR = {

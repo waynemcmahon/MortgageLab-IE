@@ -7,8 +7,10 @@ import {
     compareLumpSumTiming,
     compareOverpaymentEffects,
     compareOverpaymentLadder,
+    compareOverpaymentVsInvesting,
     compareOverpaymentVsPension,
     futureValueOfMonthlyContribution,
+    investmentValueAfterTax,
 } from "@/lib/mortgage/payoff-options";
 
 const TERM = 33 * 12;
@@ -399,6 +401,153 @@ describe("balanceAtYear", () => {
         expect(balanceAtYear(schedule, 4)).toBeLessThan(297_000);
         expect(balanceAtYear(schedule, 4)).toBeGreaterThan(
             balanceAtYear(schedule, 5),
+        );
+    });
+});
+
+describe("investmentValueAfterTax", () => {
+    const exitTax = {
+        type: "exitTax" as const,
+        ratePercent: 38,
+        deemedDisposalYears: 8,
+    };
+
+    it("returns the contributions untaxed at a zero return", () => {
+        const outcome = investmentValueAfterTax({
+            monthlyAmount: 200,
+            annualReturnPercent: 0,
+            years: 10,
+            tax: exitTax,
+        });
+
+        expect(outcome.contributed).toBe(24_000);
+        expect(outcome.taxPaid).toBe(0);
+        expect(outcome.netValue).toBeCloseTo(24_000, 6);
+    });
+
+    it("gives no relief for a loss under exit tax", () => {
+        const outcome = investmentValueAfterTax({
+            monthlyAmount: 200,
+            annualReturnPercent: -3,
+            years: 10,
+            tax: exitTax,
+        });
+
+        expect(outcome.taxPaid).toBe(0);
+        expect(outcome.netValue).toBeLessThan(24_000);
+    });
+
+    it("takes the exit tax rate off the gain inside the first deemed-disposal period", () => {
+        const untaxed = futureValueOfMonthlyContribution(200, 6, 5);
+        const outcome = investmentValueAfterTax({
+            monthlyAmount: 200,
+            annualReturnPercent: 6,
+            years: 5,
+            tax: exitTax,
+        });
+
+        expect(outcome.taxPaid).toBeCloseTo((untaxed - 12_000) * 0.38, 2);
+        expect(outcome.netValue).toBeCloseTo(untaxed - outcome.taxPaid, 2);
+    });
+
+    it("loses a little more to deemed disposal than to tax at the end alone", () => {
+        const base = { monthlyAmount: 200, annualReturnPercent: 6, years: 20 };
+        const withDeemed = investmentValueAfterTax({ ...base, tax: exitTax });
+        const atEndOnly = investmentValueAfterTax({
+            ...base,
+            tax: { type: "exitTax", ratePercent: 38 },
+        });
+
+        expect(withDeemed.netValue).toBeLessThan(atEndOnly.netValue);
+    });
+
+    it("applies one annual exemption under capital gains tax", () => {
+        const base = { monthlyAmount: 200, annualReturnPercent: 6, years: 10 };
+        const without = investmentValueAfterTax({
+            ...base,
+            tax: { type: "cgt", ratePercent: 33 },
+        });
+        const withExemption = investmentValueAfterTax({
+            ...base,
+            tax: { type: "cgt", ratePercent: 33, annualExemption: 1270 },
+        });
+
+        expect(without.taxPaid - withExemption.taxPaid).toBeCloseTo(
+            1270 * 0.33,
+            2,
+        );
+    });
+});
+
+describe("compareOverpaymentVsInvesting", () => {
+    const base = {
+        monthlyAmount: 200,
+        mortgageRate: 4,
+        years: 20,
+        tax: {
+            type: "exitTax" as const,
+            ratePercent: 38,
+            deemedDisposalYears: 8,
+        },
+    };
+
+    it("loses to overpaying when the return only matches the mortgage rate", () => {
+        const { outcomes } = compareOverpaymentVsInvesting({
+            ...base,
+            returnsPercent: [4],
+        });
+
+        // Same growth, but one of them is taxed.
+        expect(outcomes[0].investingWins).toBe(false);
+        expect(outcomes[0].advantage).toBeLessThan(0);
+    });
+
+    it("needs a return well above the mortgage rate to break even", () => {
+        const { breakevenReturnPercent } = compareOverpaymentVsInvesting({
+            ...base,
+            returnsPercent: [],
+        });
+
+        expect(breakevenReturnPercent).toBeGreaterThan(5.5);
+        expect(breakevenReturnPercent).toBeLessThan(4 / (1 - 0.38) + 0.5);
+    });
+
+    it("sits level with overpaying at the breakeven return", () => {
+        const first = compareOverpaymentVsInvesting({
+            ...base,
+            returnsPercent: [],
+        });
+        const { outcomes } = compareOverpaymentVsInvesting({
+            ...base,
+            returnsPercent: [first.breakevenReturnPercent as number],
+        });
+
+        expect(outcomes[0].advantage).toBeCloseTo(0, 0);
+    });
+
+    it("wins at a high enough return", () => {
+        const { outcomes } = compareOverpaymentVsInvesting({
+            ...base,
+            returnsPercent: [9],
+        });
+
+        expect(outcomes[0].investingWins).toBe(true);
+    });
+
+    it("has a lower hurdle against a cheaper mortgage", () => {
+        const cheap = compareOverpaymentVsInvesting({
+            ...base,
+            mortgageRate: 3,
+            returnsPercent: [],
+        });
+        const dear = compareOverpaymentVsInvesting({
+            ...base,
+            mortgageRate: 5,
+            returnsPercent: [],
+        });
+
+        expect(cheap.breakevenReturnPercent).toBeLessThan(
+            dear.breakevenReturnPercent as number,
         );
     });
 });

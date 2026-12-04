@@ -8,6 +8,26 @@ script turns it into a report.
 bun run scenario scenarios/my-house.local.json
 ```
 
+## In the browser
+
+The same report is available on the site at `/scenario`. Load a scenario file
+there and it is read and stored in that browser only; nothing is uploaded.
+
+To have a scenario already there when the site is deployed, set two variables
+in the **host's build environment** (for example the Vercel project settings),
+never in the repository:
+
+| Variable            | Value                                   |
+| ------------------- | --------------------------------------- |
+| `SCENARIO_JSON`     | The scenario file's contents            |
+| `SCENARIO_PASSWORD` | A long random password                  |
+
+The build encrypts the scenario with the password (AES-256-GCM, PBKDF2) and
+ships only the ciphertext; the page asks for the password and decrypts in the
+browser. A static site cannot check a password, so the ciphertext is public and
+the password's strength is the whole protection: use a long random one. With no
+password set, nothing is published.
+
 ## Privacy
 
 **Scenario files hold real salary, savings and address data. They must not be

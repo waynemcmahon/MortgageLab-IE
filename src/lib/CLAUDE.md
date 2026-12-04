@@ -142,6 +142,15 @@ Gotchas:
   draw on the **same budget**. A report that shows both without saying so
   implies the money can be spent twice.
 
+### Scenario Report (`scenario/`)
+
+`report.ts` builds the report as markdown and is pure, so the CLI
+(`scripts/scenario/analyse.ts`) and the `/scenario` page share it. `markdown.ts`
+parses that markdown into plain data for React to render - never to an HTML
+string, since scenario labels are user input. `crypto.ts` encrypts a published
+scenario (see root CLAUDE.md). `astro.config.mjs` gives `lib/scenario/` its own
+chunk so other pages do not download the report code.
+
 ## Utils Overview
 
 Don't overlook these - they contain reusable logic:
