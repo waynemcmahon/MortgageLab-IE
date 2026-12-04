@@ -1970,7 +1970,9 @@ function describeAllowance(
 
     switch (allowance.type) {
         case "flat":
-            return `${euro(allowance.amount)} per year (${euro(allowance.amount / 12)}/month)`;
+            return allowance.amount === 0
+                ? "none"
+                : `${euro(allowance.amount)} per year (${euro(allowance.amount / 12)}/month)`;
         case "percentOfBalance":
             return `${allowance.percent}% of balance per year`;
         case "percentOfPayment":
@@ -2197,46 +2199,84 @@ function sectionReserve(
         return { candidate, fast };
     });
 
-    lines.push(
-        "### Lump sum at the end of the fix, or overpay during it",
-        "",
-        `Post-fix rate taken as ${percent(followOn)} throughout. Paying in during the fix is ` +
-            "limited by the fee-free allowance, and the allowance on this loan is " +
-            (config.allowanceCandidates.length > 1
-                ? "**not yet confirmed**, so each candidate is shown."
-                : `${describeAllowance(candidates[0].allowance as OverpaymentAllowance)}.`),
-        "",
-        table(
-            [
-                "Use",
-                "Paid during the fix",
-                "Paid when it ends",
-                "Average cash on hand",
-                "Balance at end of fix",
-                "Interest saved",
-                "Term cut",
-            ],
-            rows,
-        ),
-        "",
+    const nothingPermitted = fastByCandidate.every(
+        ({ fast }) => fast.paidDuringFix < 1,
     );
 
-    for (const { candidate, fast } of fastByCandidate) {
-        const gain = fast.interestSaved - hold.interestSaved;
+    if (nothingPermitted) {
         lines.push(
-            `- **If it is ${candidate.label}:** paying in early is worth ` +
-                `**${euro(gain)}** more than holding, and leaves an average of ` +
-                `${euro(fast.averageCashHeldDuringFix)} on hand instead of ${euro(hold.averageCashHeldDuringFix)}.`,
+            "### A lump sum when the fix ends",
+            "",
+            "No fee-free overpayment is available during the fix, so the reserve cannot go " +
+                "in early without a breakage fee. It waits, and goes in the month the fix " +
+                `ends. Post-fix rate taken as ${percent(followOn)}.`,
+            "",
+            table(
+                [
+                    "Use",
+                    "Paid when the fix ends",
+                    "Balance before",
+                    "Interest saved",
+                    "Term cut",
+                ],
+                [
+                    [
+                        "Hold it, lump sum when the fix ends",
+                        euro(hold.paidAtEndOfFix),
+                        euro(hold.balanceAtEndOfFix),
+                        euro(hold.interestSaved),
+                        months(hold.monthsSaved),
+                    ],
+                ],
+            ),
+            "",
+            "That makes the fixed years a saving period rather than an overpaying one: " +
+                "whatever is put aside each month joins the lump sum, and the size of that " +
+                "lump sum is the main thing you control before the fix ends.",
+            "",
+        );
+    } else {
+        lines.push(
+            "### Lump sum at the end of the fix, or overpay during it",
+            "",
+            `Post-fix rate taken as ${percent(followOn)} throughout. Paying in during the fix is ` +
+                "limited by the fee-free allowance, and the allowance on this loan is " +
+                (config.allowanceCandidates.length > 1
+                    ? "**not yet confirmed**, so each candidate is shown."
+                    : `${describeAllowance(candidates[0].allowance as OverpaymentAllowance)}.`),
+            "",
+            table(
+                [
+                    "Use",
+                    "Paid during the fix",
+                    "Paid when it ends",
+                    "Average cash on hand",
+                    "Balance at end of fix",
+                    "Interest saved",
+                    "Term cut",
+                ],
+                rows,
+            ),
+            "",
+        );
+
+        for (const { candidate, fast } of fastByCandidate) {
+            const gain = fast.interestSaved - hold.interestSaved;
+            lines.push(
+                `- **If it is ${candidate.label}:** paying in early is worth ` +
+                    `**${euro(gain)}** more than holding, and leaves an average of ` +
+                    `${euro(fast.averageCashHeldDuringFix)} on hand instead of ${euro(hold.averageCashHeldDuringFix)}.`,
+            );
+        }
+
+        lines.push(
+            "",
+            "Holding is never the cheapest in interest. What it buys is the cash: an " +
+                "overpayment cannot be called back, and anything paid over the allowance " +
+                "during the fix can attract a breakage fee, which this model does not price.",
+            "",
         );
     }
-
-    lines.push(
-        "",
-        "Holding is never the cheapest in interest. What it buys is the cash: an " +
-            "overpayment cannot be called back, and anything paid over the allowance " +
-            "during the fix can attract a breakage fee, which this model does not price.",
-        "",
-    );
 
     // --- Lump sum ladder at the review -------------------------------------
     if (config.lumpSizes.length > 0) {
@@ -2643,6 +2683,10 @@ function sectionPayoffPlans(
         return { plan, result, appliedDuringFix };
     });
 
+    // With nothing going in during the fix, that column and its commentary
+    // would only be noise.
+    const anyDuringFix = plans.some((plan) => plan.monthlyDuringFix > 0);
+
     const best = results.reduce((a, b) =>
         b.result.totalInterest < a.result.totalInterest ? b : a,
     );
@@ -2657,7 +2701,7 @@ function sectionPayoffPlans(
         table(
             [
                 "Plan",
-                "Monthly during the fix",
+                ...(anyDuringFix ? ["Monthly during the fix"] : []),
                 "Lump sum at the end of the fix",
                 "Monthly after",
                 "Mortgage-free in",
@@ -2667,11 +2711,15 @@ function sectionPayoffPlans(
             ],
             results.map(({ plan, result, appliedDuringFix }) => [
                 plan.label,
-                plan.monthlyDuringFix === 0
-                    ? "—"
-                    : appliedDuringFix < plan.monthlyDuringFix - 0.5
-                      ? `⚠ ${euro(appliedDuringFix)}`
-                      : euro(plan.monthlyDuringFix),
+                ...(anyDuringFix
+                    ? [
+                          plan.monthlyDuringFix === 0
+                              ? "—"
+                              : appliedDuringFix < plan.monthlyDuringFix - 0.5
+                                ? `⚠ ${euro(appliedDuringFix)}`
+                                : euro(plan.monthlyDuringFix),
+                      ]
+                    : []),
                 plan.lumpAtReview === 0 ? "—" : euro(plan.lumpAtReview),
                 plan.monthlyAfterFix === 0 ? "—" : euro(plan.monthlyAfterFix),
                 months(result.payoffMonth),
@@ -2696,10 +2744,15 @@ function sectionPayoffPlans(
             `${percent(((baseline.totalInterest - best.result.totalInterest) / baseline.totalInterest) * 100, 0)} ` +
             "of the interest the loan would otherwise cost.",
         "",
-        "Three things do the work, in this order: the lump sum when the fix ends, " +
-            "because it is the largest amount and lands earliest; the monthly amount " +
-            "afterwards, because it runs for decades; and the small monthly amount " +
-            "during the fix, which matters least but costs nothing to automate.",
+        anyDuringFix
+            ? "Three things do the work, in this order: the lump sum when the fix ends, " +
+              "because it is the largest amount and lands earliest; the monthly amount " +
+              "afterwards, because it runs for decades; and the small monthly amount " +
+              "during the fix, which matters least but costs nothing to automate."
+            : "Two things do the work: the lump sum when the fix ends, because it is " +
+              "the largest amount and lands earliest, and the monthly amount afterwards, " +
+              "because it runs for decades. Nothing goes into the mortgage during the " +
+              "fix, so what is saved in those years decides how big the lump sum is.",
         "",
     ]
         .filter((line, index, all) => line !== "" || all[index - 1] !== "")
