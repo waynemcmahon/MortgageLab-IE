@@ -307,3 +307,44 @@ export function calculateValuationShortfall(params: {
         };
     });
 }
+
+export interface ReservePosition {
+    /** Cash left the day after closing. */
+    afterClosing: number;
+    /** After any money held back at closing has been released. */
+    afterRelease: number;
+    /** What is left to deploy once the emergency fund is set aside. */
+    deployable: number;
+}
+
+/**
+ * The cash reserve left once a purchase completes.
+ *
+ * Money held back by the solicitor at closing and later released counts toward
+ * the reserve but not toward the cash on hand on the day, and an emergency
+ * fund is not available to deploy, so the three figures are kept apart.
+ */
+export function calculateReserve(params: {
+    cashAvailable: number;
+    deposit: number;
+    closingCosts: number;
+    releasedAfterClosing?: number;
+    emergencyFund?: number;
+}): ReservePosition {
+    const {
+        cashAvailable,
+        deposit,
+        closingCosts,
+        releasedAfterClosing = 0,
+        emergencyFund = 0,
+    } = params;
+
+    const afterClosing = cashAvailable - deposit - closingCosts;
+    const afterRelease = afterClosing + releasedAfterClosing;
+
+    return {
+        afterClosing,
+        afterRelease,
+        deployable: Math.max(0, afterRelease - emergencyFund),
+    };
+}

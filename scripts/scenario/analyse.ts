@@ -12,7 +12,13 @@
 
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
+import { calculateMonthlyPayment } from "@/lib/mortgage/calculations";
 import { projectTradeUpPosition } from "@/lib/mortgage/equity";
+import {
+    assessIncomeScenarios,
+    type HouseholdSplit,
+    splitHouseholdCosts,
+} from "@/lib/mortgage/household-split";
 import {
     amortise,
     balanceAtMonth,
@@ -34,9 +40,18 @@ import {
     calculateCashToClose,
     calculateClosingCosts,
     calculateContingencyExposure,
+    calculateReserve,
     calculateValuationShortfall,
     findMaxAffordablePrice,
 } from "@/lib/mortgage/purchase-costs";
+import {
+    breakevenDepositRate,
+    calculateHoldingCost,
+    compareLumpSumsAtMonth,
+    compareReserveUses,
+    netOneOffIncome,
+    type ReserveUse,
+} from "@/lib/mortgage/reserve";
 import {
     calculateAffordabilityHeadroom,
     calculateOwnershipCost,
@@ -52,6 +67,7 @@ import {
     type UpgradePhaseCost,
 } from "@/lib/mortgage/secondary-loan";
 import {
+    allowanceEndMonthFor,
     analyseSwitch,
     assessProductRobustness,
     buildRateSegments,
@@ -64,7 +80,7 @@ import {
     type Scenario,
     ScenarioSchema,
 } from "@/lib/schemas/scenario";
-import { euro, euroRange, months, percent, table } from "./format";
+import { euro, euroPrecise, euroRange, months, percent, table } from "./format";
 
 const REPORTS_DIR = join(import.meta.dir, "../../scenarios/reports");
 const LTV_TARGET_YEARS = [3, 5, 7];
@@ -93,6 +109,11 @@ function toProductLike(product: ProductScenario): ProductLike {
     };
 }
 
+/** The last month the base product's overpayment allowance binds. */
+function fixEnd(product: ProductScenario): number | undefined {
+    return allowanceEndMonthFor(toProductLike(product));
+}
+
 function buildPriceCases(scenario: Scenario): PriceCase[] {
     const { maxLtvPercent, plannedLtvPercent, borrowingCap } =
         scenario.borrowing;
@@ -103,7 +124,7 @@ function buildPriceCases(scenario: Scenario): PriceCase[] {
     ];
 
     return prices.map(({ label, price }) => {
-        const byLtv = (price * ltv) / 100;
+        const byLtv = scenario.borrowing.loanAmount ?? (price * ltv) / 100;
         const loan = Math.min(byLtv, borrowingCap);
 
         return {
@@ -126,6 +147,9 @@ function sectionCostOfBorrowing(
     scenario: Scenario,
     priceCases: PriceCase[],
 ): string {
+    // One contracted product is described by the loan-as-offered section.
+    if (scenario.property.contracted) return "";
+
     const lines: string[] = ["## 1. Cost of borrowing", ""];
 
     for (const priceCase of priceCases) {
@@ -186,6 +210,12 @@ function sectionCostOfBorrowing(
 }
 
 function sectionFixLength(scenario: Scenario, baseCase: PriceCase): string {
+    // Nothing to choose between once a product is contracted, or with one fix.
+    const fixedProducts = scenario.products.filter(
+        (p) => p.available && (p.fixedTermYears ?? 0) > 0,
+    );
+    if (scenario.property.contracted || fixedProducts.length < 2) return "";
+
     const termMonths = scenario.borrowing.termYearsOptions[0] * 12;
     const shocks = scenario.assumptions.refixRateShocks;
 
@@ -279,6 +309,7 @@ function sectionOverpaymentToTargetLtv(
                 termMonths,
                 segments,
                 allowance,
+                allowanceEndMonth: fixEnd(baseProduct),
                 valuation,
                 targetLtvPercent: targetLtv,
                 byMonth: year * 12,
@@ -327,12 +358,7 @@ function sectionOverpaymentToTargetLtv(
         ];
     });
 
-    const allowanceNote =
-        allowance?.type === "flat"
-            ? `${euro(allowance.amount)} per year (${euro(allowance.amount / 12)}/month)`
-            : allowance?.type === "percentOfBalance"
-              ? `${allowance.percent}% of balance per year`
-              : "unlimited";
+    const allowanceNote = describeAllowance(allowance);
 
     return [
         `## 3. Reaching ${targetLtv}% LTV`,
@@ -380,6 +406,9 @@ function sectionBufferFirstVsOverpayFirst(
     baseCase: PriceCase,
     baseProduct: ProductScenario,
 ): string {
+    // With a reserve to place, the reserve section answers this directly.
+    if (scenario.property.contracted && scenario.payoff.reserve) return "";
+
     const termMonths = scenario.borrowing.termYearsOptions[0] * 12;
     const segments = buildRateSegments(toProductLike(baseProduct), termMonths);
     const allowance = baseProduct.overpaymentAllowance as
@@ -408,6 +437,7 @@ function sectionBufferFirstVsOverpayFirst(
         segments,
         monthlyOverpayment: monthly,
         allowance,
+        allowanceEndMonth: fixEnd(baseProduct),
     });
 
     const rows = strategies.map(({ label, startMonth }) => {
@@ -418,6 +448,7 @@ function sectionBufferFirstVsOverpayFirst(
             monthlyOverpayment: monthly,
             overpaymentStartMonth: startMonth,
             allowance,
+            allowanceEndMonth: fixEnd(baseProduct),
         });
 
         const cashHeld = immediate.months
@@ -449,6 +480,7 @@ function sectionBufferFirstVsOverpayFirst(
         monthlyOverpayment: monthly,
         overpaymentStartMonth: 25,
         allowance,
+        allowanceEndMonth: fixEnd(baseProduct),
     });
     const costOfWaiting =
         baseline.totalInterest -
@@ -581,7 +613,13 @@ function sectionSwitchValue(
         scenario.assumptions.switchingLegalCost +
         scenario.assumptions.switchingValuationCost;
 
-    const rows = LTV_TARGET_YEARS.map((year) => {
+    // Once a fix is contracted the switch that matters is the one at its end.
+    const switchYears =
+        scenario.property.contracted && (baseProduct.fixedTermYears ?? 0) > 0
+            ? [baseProduct.fixedTermYears as number]
+            : LTV_TARGET_YEARS;
+
+    const rows = switchYears.map((year) => {
         const month = year * 12;
         const balance = balanceAtMonth(schedule, month);
         const result = analyseSwitch({
@@ -624,7 +662,7 @@ function sectionSwitchValue(
             rows,
         ),
         "",
-        "This assumes the LTV target has been met by then. Section 3 says what that takes.",
+        "This assumes the LTV target has been met by then. The section on reaching it says what that takes.",
         "",
     ].join("\n");
 }
@@ -712,6 +750,23 @@ function sectionRunningCosts(
         "",
         table(["Category", "Monthly", "Annual", "Share"], categoryRows),
         "",
+        ...(items.some((item) => item.confirmed)
+            ? [
+                  table(
+                      ["Item", "Monthly", "Basis"],
+                      items.map((item) => [
+                          item.label,
+                          euroPrecise(
+                              item.frequency === "annual"
+                                  ? item.amount / 12
+                                  : item.amount,
+                          ),
+                          item.confirmed ? "Confirmed" : "**Estimate**",
+                      ]),
+                  ),
+                  "",
+              ]
+            : []),
         "### True monthly cost over time",
         "",
         table(["", "Mortgage", "Running costs", "Total"], milestoneRows),
@@ -742,6 +797,10 @@ function sectionCashAndCeiling(
     scenario: Scenario,
     priceCases: PriceCase[],
 ): string {
+    // A contracted purchase has no price left to choose; the reserve section
+    // carries the cash position instead.
+    if (scenario.property.contracted) return "";
+
     const works = calculateContingencyExposure(scenario.postPurchaseWorks);
     const lines: string[] = ["## 8. Cash, buffer and the price ceiling", ""];
 
@@ -949,6 +1008,7 @@ function sectionOverpaymentLadder(
                     termMonths,
                     segments,
                     allowance,
+                    allowanceEndMonth: fixEnd(baseProduct),
                 },
                 amounts,
             );
@@ -994,6 +1054,15 @@ function sectionOverpaymentLadder(
     }
 
     const fixedYears = baseProduct.fixedTermYears ?? 0;
+
+    if (allowance && allowance.type !== "unlimited" && fixedYears > 0) {
+        lines.push(
+            `⚠ marks an amount the fee-free allowance (${describeAllowance(allowance)}) ` +
+                `holds back during the ${fixedYears}-year fix; the full amount applies once ` +
+                "the fix ends, and the totals reflect that.",
+            "",
+        );
+    }
 
     lines.push(
         "The last column is the one to watch: each extra euro of overpayment " +
@@ -1042,6 +1111,7 @@ function sectionDepositStrategies(
         allowance: baseProduct.overpaymentAllowance as
             | OverpaymentAllowance
             | undefined,
+        allowanceEndMonth: fixEnd(baseProduct),
         cashAvailable: scenario.cash.available,
         closingCosts: closingCosts.high,
         minimumBuffer: scenario.cash.minimumBuffer,
@@ -1134,6 +1204,7 @@ function sectionOverpaymentEffect(
             allowance: baseProduct.overpaymentAllowance as
                 | OverpaymentAllowance
                 | undefined,
+            allowanceEndMonth: fixEnd(baseProduct),
         },
         amount,
     );
@@ -1193,6 +1264,7 @@ function sectionLumpSumTiming(
             allowance: baseProduct.overpaymentAllowance as
                 | OverpaymentAllowance
                 | undefined,
+            allowanceEndMonth: fixEnd(baseProduct),
         },
         lumpSum.amount,
         lumpSum.atYears,
@@ -1594,6 +1666,7 @@ function sectionSteppedCapacity(
         termMonths,
         segments,
         allowance,
+        allowanceEndMonth: fixEnd(baseProduct),
         monthlyOverpayment: first.monthlyAmount,
     });
     const withStep = amortise({
@@ -1601,6 +1674,7 @@ function sectionSteppedCapacity(
         termMonths,
         segments,
         allowance,
+        allowanceEndMonth: fixEnd(baseProduct),
         overpaymentSchedule: stepped.steps,
     });
 
@@ -1841,7 +1915,8 @@ function sectionValuationShortfall(
     baseCase: PriceCase,
 ): string {
     const valuations = scenario.property.valuations;
-    if (valuations.length === 0) return "";
+    // Only worth a section while a valuation below the price is still possible.
+    if (!valuations.some((valuation) => valuation < baseCase.price)) return "";
 
     const results = calculateValuationShortfall({
         purchasePrice: baseCase.price,
@@ -1892,6 +1967,633 @@ function sectionValuationShortfall(
     ]
         .filter((line, index, all) => line !== "" || all[index - 1] !== "")
         .join("\n");
+}
+
+function describeAllowance(
+    allowance: OverpaymentAllowance | undefined,
+): string {
+    if (!allowance) return "not specified";
+
+    switch (allowance.type) {
+        case "flat":
+            return `${euro(allowance.amount)} per year (${euro(allowance.amount / 12)}/month)`;
+        case "percentOfBalance":
+            return `${allowance.percent}% of balance per year`;
+        case "percentOfPayment":
+            return (
+                `${allowance.percent}% of the monthly repayment` +
+                (allowance.minMonthly
+                    ? ` or ${euro(allowance.minMonthly)}, whichever is greater`
+                    : "")
+            );
+        case "unlimited":
+            return "unlimited";
+    }
+}
+
+function sectionLoanAsOffered(
+    scenario: Scenario,
+    baseCase: PriceCase,
+    baseProduct: ProductScenario,
+): string {
+    const years = scenario.payoff.balanceAtYears;
+    if (years.length === 0) return "";
+
+    const termYears = scenario.borrowing.termYearsOptions[0];
+    const termMonths = termYears * 12;
+    const fixedYears = baseProduct.fixedTermYears ?? 0;
+    const followOn = baseProduct.followOnRate ?? baseProduct.rate;
+    const segments = buildRateSegments(toProductLike(baseProduct), termMonths);
+    const schedule = amortise({
+        principal: baseCase.loan,
+        termMonths,
+        segments,
+    });
+
+    const rows = years
+        .filter((year) => year <= termYears)
+        .map((year) => {
+            const upTo = schedule.months.filter((m) => m.month <= year * 12);
+            const interest = upTo.reduce((sum, m) => sum + m.interest, 0);
+            const balance = balanceAtMonth(schedule, year * 12);
+
+            return [
+                `Year ${year}${fixedYears > 0 && year > fixedYears ? " *" : ""}`,
+                euro(balance),
+                euro(baseCase.loan - balance),
+                euro(interest),
+                percent(ltvPercent(balance, baseCase.price), 1),
+            ];
+        });
+
+    const quoted = baseProduct.quotedMonthlyPayment;
+    const holdback = scenario.property.holdback;
+    const effectivePrice = baseCase.price - (holdback ?? 0);
+
+    return [
+        "## §. The loan as offered",
+        "",
+        `**${euro(baseCase.loan)}** from ${baseProduct.lender} at ${percent(baseProduct.rate)} ` +
+            (fixedYears > 0 ? `fixed for ${fixedYears} years, ` : "") +
+            `over ${termYears} years (${termMonths} months), against a contract price of ` +
+            `${euro(baseCase.price)}: **${percent(baseCase.ltv, 1)} LTV**.`,
+        "",
+        quoted !== undefined
+            ? `Monthly repayment: the model gives **${euroPrecise(schedule.initialPayment)}** ` +
+              `against ${euroPrecise(quoted)} on the loan offer` +
+              (Math.abs(schedule.initialPayment - quoted) < 0.02
+                  ? " — it reproduces the offer to the cent, so the figures below rest on the same arithmetic the bank uses."
+                  : ` — a difference of ${euroPrecise(Math.abs(schedule.initialPayment - quoted))}, which needs explaining before the rest is relied on.`)
+            : `Monthly repayment: **${euroPrecise(schedule.initialPayment)}**.`,
+        "",
+        table(
+            [
+                "End of",
+                "Balance",
+                "Capital repaid",
+                "Interest paid",
+                "LTV on contract price",
+            ],
+            rows,
+        ),
+        "",
+        fixedYears > 0 && years.some((year) => year > fixedYears)
+            ? "\\* Past the fix, and so dependent on a rate nobody has quoted. Shown at " +
+              `${percent(followOn)}; the rate review section reruns it at the alternatives.`
+            : "",
+        "",
+        fixedYears > 0
+            ? `In the ${fixedYears} fixed years you pay ` +
+              `${euro(schedule.months.filter((m) => m.month <= fixedYears * 12).reduce((sum, m) => sum + m.interest, 0))} ` +
+              `of interest and repay ${euro(baseCase.loan - balanceAtMonth(schedule, fixedYears * 12))} of capital. ` +
+              "Early repayments are mostly interest; that is the arithmetic that makes an " +
+              "early lump sum worth more than a late one."
+            : "",
+        "",
+        holdback
+            ? `The solicitor holds back ${euro(holdback)} at closing and releases it to you, ` +
+              `so the effective price is ${euro(effectivePrice)} and the loan is ` +
+              `${percent(ltvPercent(baseCase.loan, effectivePrice), 1)} of that.`
+            : "",
+        "",
+    ]
+        .filter((line, index, all) => line !== "" || all[index - 1] !== "")
+        .join("\n");
+}
+
+function sectionReserve(
+    scenario: Scenario,
+    baseCase: PriceCase,
+    baseProduct: ProductScenario,
+): string {
+    const config = scenario.payoff.reserve;
+    if (!config) return "";
+
+    const termYears = scenario.borrowing.termYearsOptions[0];
+    const termMonths = termYears * 12;
+    const fixedMonths = (baseProduct.fixedTermYears ?? 0) * 12;
+    if (fixedMonths <= 0) return "";
+
+    const followOn = baseProduct.followOnRate ?? baseProduct.rate;
+    const segments = buildRateSegments(toProductLike(baseProduct), termMonths);
+    const loan = { principal: baseCase.loan, termMonths, segments };
+    const baseline = amortise(loan);
+    const balanceAtReview = balanceAtMonth(baseline, fixedMonths);
+
+    const closingCosts = calculateClosingCosts(
+        baseCase.price,
+        scenario.closingCosts,
+    );
+    const position = calculateReserve({
+        cashAvailable: scenario.cash.available,
+        deposit: baseCase.deposit,
+        closingCosts: closingCosts.high,
+        releasedAfterClosing: scenario.property.holdback,
+        emergencyFund: scenario.cash.emergencyFund,
+    });
+    const reserve = config.amount ?? position.deployable;
+
+    const lines: string[] = [
+        "## §. The reserve: hold it, pay it in, or spend it",
+        "",
+    ];
+
+    lines.push(
+        "### What the reserve is",
+        "",
+        table(
+            ["", "Amount"],
+            [
+                ["Cash available at closing", euro(scenario.cash.available)],
+                ["Own funds toward the price", `−${euro(baseCase.deposit)}`],
+                ...closingCosts.lines.map((line) => [
+                    line.label,
+                    `−${euroRange(line.low, line.high)}`,
+                ]),
+                ...(scenario.property.holdback
+                    ? [
+                          [
+                              "Holdback released after closing",
+                              `+${euro(scenario.property.holdback)}`,
+                          ],
+                      ]
+                    : []),
+                ...(scenario.cash.emergencyFund > 0
+                    ? [
+                          [
+                              "Emergency fund, set aside",
+                              `−${euro(scenario.cash.emergencyFund)}`,
+                          ],
+                      ]
+                    : []),
+                ["**Deployable reserve**", `**${euro(position.deployable)}**`],
+            ],
+        ),
+        "",
+        config.amount !== undefined
+            ? `The comparisons below use **${euro(reserve)}**, as set in the scenario.`
+            : `The comparisons below use **${euro(reserve)}**. Any closing cost not listed ` +
+                  "above comes straight off it.",
+        "",
+    );
+
+    if (reserve <= 0) {
+        lines.push("_There is no deployable reserve on these figures._", "");
+        return lines.join("\n");
+    }
+
+    // --- The three uses, under each candidate allowance -------------------
+    const candidates =
+        config.allowanceCandidates.length > 0
+            ? config.allowanceCandidates
+            : [
+                  {
+                      label: "the product's stated allowance",
+                      allowance: (baseProduct.overpaymentAllowance ?? {
+                          type: "unlimited",
+                      }) as OverpaymentAllowance,
+                  },
+              ];
+
+    const reserveRow = (label: string, use: ReserveUse) => [
+        label,
+        euro(use.paidDuringFix),
+        euro(use.paidAtEndOfFix),
+        euro(use.averageCashHeldDuringFix),
+        euro(use.balanceAtEndOfFix),
+        euro(use.interestSaved),
+        months(use.monthsSaved),
+    ];
+
+    const [hold] = compareReserveUses({ loan, reserve, fixedMonths });
+    const rows = [reserveRow("Hold it, lump sum when the fix ends", hold)];
+    const fastByCandidate = candidates.map((candidate) => {
+        const fast = compareReserveUses({
+            loan,
+            reserve,
+            fixedMonths,
+            allowance: candidate.allowance as OverpaymentAllowance,
+        })[1];
+        rows.push(
+            reserveRow(
+                `Pay in as fast as permitted — if the allowance is ${candidate.label}`,
+                fast,
+            ),
+        );
+        return { candidate, fast };
+    });
+
+    lines.push(
+        "### Lump sum at the end of the fix, or overpay during it",
+        "",
+        `Post-fix rate taken as ${percent(followOn)} throughout. Paying in during the fix is ` +
+            "limited by the fee-free allowance, and the allowance on this loan is " +
+            (config.allowanceCandidates.length > 1
+                ? "**not yet confirmed**, so each candidate is shown."
+                : `${describeAllowance(candidates[0].allowance as OverpaymentAllowance)}.`),
+        "",
+        table(
+            [
+                "Use",
+                "Paid during the fix",
+                "Paid when it ends",
+                "Average cash on hand",
+                "Balance at end of fix",
+                "Interest saved",
+                "Term cut",
+            ],
+            rows,
+        ),
+        "",
+    );
+
+    for (const { candidate, fast } of fastByCandidate) {
+        const gain = fast.interestSaved - hold.interestSaved;
+        lines.push(
+            `- **If it is ${candidate.label}:** paying in early is worth ` +
+                `**${euro(gain)}** more than holding, and leaves an average of ` +
+                `${euro(fast.averageCashHeldDuringFix)} on hand instead of ${euro(hold.averageCashHeldDuringFix)}.`,
+        );
+    }
+
+    lines.push(
+        "",
+        "Holding is never the cheapest in interest. What it buys is the cash: an " +
+            "overpayment cannot be called back, and anything paid over the allowance " +
+            "during the fix can attract a breakage fee, which this model does not price.",
+        "",
+    );
+
+    // --- Lump sum ladder at the review -------------------------------------
+    if (config.lumpSizes.length > 0) {
+        const ladder = compareLumpSumsAtMonth(
+            loan,
+            config.lumpSizes,
+            fixedMonths + 1,
+        );
+        const targetLtv = scenario.borrowing.switchingLtvPercent;
+        const lumpForTarget = requiredLumpSumForLtv(
+            balanceAtReview,
+            baseCase.price,
+            targetLtv,
+        );
+
+        lines.push(
+            "### Sizing the lump sum at the review",
+            "",
+            `Balance at the end of the fix with nothing overpaid: **${euro(balanceAtReview)}** ` +
+                `(${percent(ltvPercent(balanceAtReview, baseCase.price), 1)} of the contract price).`,
+            "",
+            table(
+                [
+                    "Lump sum",
+                    "Balance after",
+                    "LTV after",
+                    "As a shorter term: clears in",
+                    "Interest saved",
+                    "As a lower payment: new monthly",
+                    "Monthly fall",
+                    "Interest saved",
+                ],
+                ladder.map((entry) => [
+                    euro(entry.amount),
+                    euro(entry.balanceAfter),
+                    percent(ltvPercent(entry.balanceAfter, baseCase.price), 1),
+                    months(entry.reduceTerm.payoffMonth),
+                    euro(entry.reduceTerm.interestSaved),
+                    euro(entry.reducePayment.monthlyPayment),
+                    euro(entry.reducePayment.paymentReduction),
+                    euro(entry.reducePayment.interestSaved),
+                ]),
+            ),
+            "",
+            lumpForTarget > 0
+                ? `**${euro(lumpForTarget)} is the lump sum that matters most.** It brings the loan ` +
+                      `to ${targetLtv}% of the contract price at the review, which is where most ` +
+                      "lenders' cheaper pricing bands start and what a switcher lender wants to see. " +
+                      "A rise in the house's value does the same job, but that is not yours to decide."
+                : `The loan is already at or below ${targetLtv}% LTV by the review.`,
+            "",
+            "Shorter term or lower payment is a real choice at the review, and it is " +
+                "made once: the same lump sum either ends the mortgage sooner or cuts the " +
+                "monthly outgoing from then on. The shorter term saves more interest every time.",
+            "",
+        );
+    }
+
+    // --- Reserve spent on upgrades -----------------------------------------
+    if (config.upgradeSpends.length > 0) {
+        const saved = (amount: number) =>
+            amount <= 0
+                ? 0
+                : compareLumpSumsAtMonth(loan, [amount], fixedMonths + 1)[0]
+                      .reduceTerm.interestSaved;
+        const full = saved(reserve);
+
+        lines.push(
+            "### What spending it on the house costs instead",
+            "",
+            "Every euro that goes on works is a euro that does not go into the mortgage " +
+                "at the review. This is the interest that euro would have saved.",
+            "",
+            table(
+                [
+                    "Spent on works",
+                    "Left for the lump sum",
+                    "Interest forgone",
+                    "Per €1 spent",
+                ],
+                config.upgradeSpends
+                    .filter((spend) => spend <= reserve)
+                    .map((spend) => {
+                        const forgone = full - saved(reserve - spend);
+                        return [
+                            euro(spend),
+                            euro(reserve - spend),
+                            euro(forgone),
+                            `€${(forgone / spend).toFixed(2)}`,
+                        ];
+                    }),
+            ),
+            "",
+            "Read the last column as the hurdle. Works that save energy clear it out of " +
+                "lower bills; works that add space or value clear it on resale; a shed or " +
+                "a pergola clears it only if you want the shed or the pergola, which is a " +
+                "perfectly good reason as long as it is the one being used.",
+            "",
+        );
+    }
+
+    // --- Cost of holding ----------------------------------------------------
+    if (config.depositRates.length > 0) {
+        const costs = calculateHoldingCost({
+            amount: reserve,
+            months: fixedMonths,
+            mortgageRatePercent: baseProduct.rate,
+            depositRatesPercent: config.depositRates,
+            dirtPercent: config.dirtPercent,
+        });
+
+        lines.push(
+            "### What holding it costs",
+            "",
+            table(
+                [
+                    "Deposit rate",
+                    `Interest earned after ${percent(config.dirtPercent, 0)} DIRT`,
+                    "Mortgage interest it would have cancelled",
+                    `Net cost over ${fixedMonths / 12} years`,
+                ],
+                costs.map((cost) => [
+                    percent(cost.depositRatePercent),
+                    euro(cost.depositInterestNet),
+                    euro(cost.mortgageInterestForgone),
+                    euro(cost.netCost),
+                ]),
+            ),
+            "",
+            "Deposit interest is taxed and mortgage interest saved is not, so the reserve " +
+                `would need to earn **${percent(breakevenDepositRate(baseProduct.rate, config.dirtPercent))}** ` +
+                `to cost nothing against a ${percent(baseProduct.rate)} mortgage. Whatever it earns ` +
+                "below that is the price of keeping the money within reach.",
+            "",
+            "This is the cost inside the fix only. Carried through the rest of the term " +
+                "the head start compounds, which is why the first table shows a larger gap " +
+                "between holding and paying in early than this one does.",
+            "",
+        );
+    }
+
+    return lines.join("\n");
+}
+
+function sectionOneOffIncome(
+    scenario: Scenario,
+    baseCase: PriceCase,
+    baseProduct: ProductScenario,
+): string {
+    const income = scenario.payoff.oneOffIncome;
+    if (!income) return "";
+
+    const termMonths = scenario.borrowing.termYearsOptions[0] * 12;
+    const fixedMonths = (baseProduct.fixedTermYears ?? 0) * 12;
+    const segments = buildRateSegments(toProductLike(baseProduct), termMonths);
+    const loan = { principal: baseCase.loan, termMonths, segments };
+    const insideFix = income.atMonth <= fixedMonths;
+    const reviewMonth = fixedMonths + 1;
+
+    const rows = income.grossAmounts.map((gross) => {
+        const net = netOneOffIncome(gross, income.marginalTaxPercent);
+        const atArrival = compareLumpSumsAtMonth(
+            loan,
+            [net],
+            income.atMonth,
+        )[0];
+        const atReview = compareLumpSumsAtMonth(loan, [net], reviewMonth)[0];
+
+        return [
+            euro(gross),
+            euro(net),
+            euro(atArrival.reduceTerm.interestSaved),
+            ...(insideFix ? [euro(atReview.reduceTerm.interestSaved)] : []),
+            months(atReview.reduceTerm.monthsSaved),
+        ];
+    });
+
+    return [
+        `## §. One-off income: ${income.label}`,
+        "",
+        `Taxed at a marginal ${percent(income.marginalTaxPercent, 0)}, then put into the ` +
+            `mortgage. It arrives in month ${income.atMonth}` +
+            (insideFix
+                ? ", inside the fix, so whether it can go straight in depends on the overpayment allowance."
+                : "."),
+        "",
+        table(
+            [
+                "Gross",
+                "After tax",
+                insideFix
+                    ? "Interest saved if paid in on arrival"
+                    : "Interest saved",
+                ...(insideFix
+                    ? ["Interest saved if it waits for the review"]
+                    : []),
+                "Term cut",
+            ],
+            rows,
+        ),
+        "",
+        (() => {
+            const gross = income.grossAmounts[0];
+            const net = netOneOffIncome(gross, income.marginalTaxPercent);
+            const saved = compareLumpSumsAtMonth(loan, [net], reviewMonth)[0]
+                .reduceTerm.interestSaved;
+            return (
+                `About ${percent(income.marginalTaxPercent, 0)} goes in tax. Each euro that is ` +
+                `left saves roughly €${(saved / net).toFixed(2)} of interest over the life of the ` +
+                "loan, so every €1,000 of gross income ends up saving about " +
+                `${euro((1000 * saved) / gross)} of interest.`
+            );
+        })(),
+        "",
+        ...(insideFix &&
+        baseProduct.overpaymentAllowance?.type === "percentOfPayment"
+            ? [
+                  "Under a payment-based allowance only a small monthly amount can go in " +
+                      "during the fix, so in practice this money joins the reserve and " +
+                      "waits for the review; the right-hand saving is the one to plan on.",
+                  "",
+              ]
+            : []),
+        "",
+    ].join("\n");
+}
+
+function sectionHousehold(
+    scenario: Scenario,
+    baseCase: PriceCase,
+    baseProduct: ProductScenario,
+): string {
+    const household = scenario.household;
+    if (!household) return "";
+
+    const termMonths = scenario.borrowing.termYearsOptions[0] * 12;
+    const payment = calculateMonthlyPayment(
+        baseCase.loan,
+        baseProduct.rate,
+        termMonths,
+    );
+    const confirmed = scenario.runningCosts.filter((item) => item.confirmed);
+    const shared = confirmed.length > 0 ? confirmed : scenario.runningCosts;
+    const sharedMonthly = totalMonthlyRunningCosts(shared);
+    const totalCost = payment + sharedMonthly;
+
+    const members = household.members.map((member) => ({ ...member }));
+    const current = splitHouseholdCosts(totalCost, members);
+
+    const memberRow = (split: HouseholdSplit) =>
+        split.members.map((member) => [
+            member.label,
+            euro(member.netMonthlyIncome),
+            percent(member.incomeSharePercent, 0),
+            euro(member.contribution),
+            euro(member.proportionalShare),
+            Math.abs(member.overProportional) < 1
+                ? "—"
+                : `${member.overProportional > 0 ? "+" : "−"}${euro(Math.abs(member.overProportional))}`,
+            Number.isFinite(member.costToIncomePercent)
+                ? percent(member.costToIncomePercent, 0)
+                : "—",
+            euro(member.leftOver),
+        ]);
+
+    const lines: string[] = [
+        "## §. Who pays what, and what happens if an income changes",
+        "",
+        `Shared housing costs: **${euro(totalCost)}/month** — the ${euroPrecise(payment)} ` +
+            `mortgage plus ${euro(sharedMonthly)} of ` +
+            (confirmed.length > 0 ? "confirmed" : "running") +
+            ` costs (${shared.map((item) => item.label).join(", ")}).` +
+            (confirmed.length > 0 &&
+            confirmed.length < scenario.runningCosts.length
+                ? " Estimated costs such as energy are left out here and would add to it."
+                : ""),
+        "",
+        "### As agreed",
+        "",
+        table(
+            [
+                "",
+                "Net income",
+                "Share of income",
+                "Pays",
+                "A strictly proportional share",
+                "Difference",
+                "Of own income",
+                "Left over",
+            ],
+            memberRow(current),
+        ),
+        "",
+        "Left over is after the contribution and any personal commitments listed in " +
+            "the scenario, and before everything else either of you spends.",
+        "",
+    ];
+
+    if (household.scenarios.length > 0) {
+        const outcomes = assessIncomeScenarios(
+            totalCost,
+            members,
+            household.scenarios,
+        );
+
+        lines.push("### If an income changes", "");
+
+        for (const outcome of outcomes) {
+            lines.push(
+                `**${outcome.label}**`,
+                "",
+                table(
+                    [
+                        "",
+                        "Net income",
+                        "Pays as agreed",
+                        "Left over",
+                        "Pays if re-split by income",
+                        "Left over",
+                    ],
+                    outcome.asAgreed.members.map((member, index) => {
+                        const proportional =
+                            outcome.proportional.members[index];
+                        return [
+                            member.label,
+                            euro(member.netMonthlyIncome),
+                            euro(member.contribution),
+                            member.leftOver < 0
+                                ? `⚠ ${euro(member.leftOver)}`
+                                : euro(member.leftOver),
+                            euro(proportional.contribution),
+                            proportional.leftOver < 0
+                                ? `⚠ ${euro(proportional.leftOver)}`
+                                : euro(proportional.leftOver),
+                        ];
+                    }),
+                ),
+                "",
+            );
+        }
+
+        lines.push(
+            "The scenarios are illustrations, not forecasts. The point is which " +
+                "arrangement bends: a fixed contribution holds until the income behind " +
+                "it goes, and then fails all at once; a proportional split moves the " +
+                "weight early and keeps both of you solvent for longer.",
+            "",
+        );
+    }
+
+    return lines.join("\n");
 }
 
 function sectionOpenQuestions(scenario: Scenario): string {
@@ -1949,6 +2651,7 @@ function buildReport(scenario: Scenario): string {
 
     const report = [
         header,
+        sectionLoanAsOffered(scenario, baseCase, baseProduct),
         sectionCostOfBorrowing(scenario, priceCases),
         sectionFixLength(scenario, baseCase),
         sectionOverpaymentToTargetLtv(scenario, baseCase, baseProduct),
@@ -1958,12 +2661,15 @@ function buildReport(scenario: Scenario): string {
         sectionRunningCosts(scenario, baseCase, baseProduct),
         sectionCashAndCeiling(scenario, priceCases),
         sectionRateReview(scenario, baseCase, baseProduct),
+        sectionReserve(scenario, baseCase, baseProduct),
         sectionOverpaymentLadder(scenario, baseCase, baseProduct),
         sectionSteppedCapacity(scenario, baseCase, baseProduct),
         sectionDepositStrategies(scenario, baseCase, baseProduct),
         sectionOverpaymentEffect(scenario, baseCase, baseProduct),
         sectionLumpSumTiming(scenario, baseCase, baseProduct),
         sectionEnergyUpgrade(scenario, baseCase, baseProduct),
+        sectionOneOffIncome(scenario, baseCase, baseProduct),
+        sectionHousehold(scenario, baseCase, baseProduct),
         sectionPensionComparison(scenario, baseProduct),
         sectionEquityOutlook(scenario, baseCase, baseProduct),
         sectionValuationShortfall(scenario, baseCase),

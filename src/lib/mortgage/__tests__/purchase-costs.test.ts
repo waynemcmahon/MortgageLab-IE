@@ -4,6 +4,7 @@ import {
     calculateCashToClose,
     calculateClosingCosts,
     calculateContingencyExposure,
+    calculateReserve,
     calculateValuationShortfall,
     findMaxAffordablePrice,
 } from "@/lib/mortgage/purchase-costs";
@@ -306,5 +307,48 @@ describe("calculateValuationShortfall", () => {
         // Lenders advance on the lower of the two.
         expect(result.maxLoan).toBe(360_000);
         expect(result.shortfall).toBe(0);
+    });
+});
+
+describe("calculateReserve", () => {
+    const base = {
+        cashAvailable: 80_000,
+        deposit: 40_000,
+        closingCosts: 7000,
+    };
+
+    it("leaves what the deposit and closing costs do not take", () => {
+        const reserve = calculateReserve(base);
+
+        expect(reserve.afterClosing).toBe(33_000);
+        expect(reserve.afterRelease).toBe(33_000);
+        expect(reserve.deployable).toBe(33_000);
+    });
+
+    it("adds money released after closing without counting it on the day", () => {
+        const reserve = calculateReserve({
+            ...base,
+            releasedAfterClosing: 6000,
+        });
+
+        expect(reserve.afterClosing).toBe(33_000);
+        expect(reserve.afterRelease).toBe(39_000);
+    });
+
+    it("sets the emergency fund aside before anything is deployable", () => {
+        const reserve = calculateReserve({ ...base, emergencyFund: 5000 });
+
+        expect(reserve.deployable).toBe(28_000);
+    });
+
+    it("never reports a negative deployable reserve", () => {
+        const reserve = calculateReserve({
+            ...base,
+            cashAvailable: 48_000,
+            emergencyFund: 5000,
+        });
+
+        expect(reserve.afterClosing).toBe(1000);
+        expect(reserve.deployable).toBe(0);
     });
 });

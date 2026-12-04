@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { calculateMonthlyPayment } from "@/lib/mortgage/calculations";
 import {
+    allowanceForMonth,
     allowanceForYear,
     amortise,
     balanceAtMonth,
@@ -534,5 +535,134 @@ describe("overpaymentForMonth", () => {
 
     it("returns zero for an empty schedule", () => {
         expect(overpaymentForMonth([], 10)).toBe(0);
+    });
+});
+
+describe("allowanceForMonth", () => {
+    it("is undefined for yearly policies", () => {
+        expect(allowanceForMonth({ type: "flat", amount: 5000 }, 1200)).toBe(
+            undefined,
+        );
+        expect(allowanceForMonth(undefined, 1200)).toBe(undefined);
+    });
+
+    it("takes a share of the scheduled payment", () => {
+        expect(
+            allowanceForMonth({ type: "percentOfPayment", percent: 10 }, 1200),
+        ).toBe(120);
+    });
+
+    it("applies the floor when the share is smaller", () => {
+        expect(
+            allowanceForMonth(
+                { type: "percentOfPayment", percent: 10, minMonthly: 65 },
+                400,
+            ),
+        ).toBe(65);
+    });
+});
+
+describe("amortise with a payment-based allowance", () => {
+    const allowance = {
+        type: "percentOfPayment" as const,
+        percent: 10,
+        minMonthly: 65,
+    };
+
+    it("caps every month at a share of the repayment", () => {
+        const result = amortise({
+            principal: LOAN,
+            termMonths: TERM,
+            segments: flatRate,
+            monthlyOverpayment: 500,
+            allowance,
+        });
+
+        expect(result.months[0].overpayment).toBeCloseTo(
+            result.initialPayment * 0.1,
+            2,
+        );
+        expect(result.months[30].overpayment).toBeCloseTo(
+            result.initialPayment * 0.1,
+            2,
+        );
+    });
+
+    it("does not let the allowance accumulate for a lump sum", () => {
+        const result = amortise({
+            principal: LOAN,
+            termMonths: TERM,
+            segments: flatRate,
+            lumpSums: { 12: 20_000 },
+            allowance,
+        });
+
+        // Eleven unused months buy nothing: month 12 is capped like any other.
+        expect(result.months[11].overpayment).toBeCloseTo(
+            result.initialPayment * 0.1,
+            2,
+        );
+    });
+
+    it("flags the excess when the allowance is not respected", () => {
+        const result = amortise({
+            principal: LOAN,
+            termMonths: TERM,
+            segments: flatRate,
+            lumpSums: { 12: 20_000 },
+            allowance,
+            respectAllowance: false,
+        });
+
+        expect(result.months[11].overpayment).toBe(20_000);
+        expect(result.totalOverAllowance).toBeCloseTo(
+            20_000 - result.initialPayment * 0.1,
+            2,
+        );
+    });
+});
+
+describe("amortise with an allowance that ends with the fix", () => {
+    it("stops capping once the end month has passed", () => {
+        const result = amortise({
+            principal: LOAN,
+            termMonths: TERM,
+            segments: aibHighValue,
+            lumpSums: { 48: 20_000, 49: 20_000 },
+            allowance: { type: "flat", amount: 5000 },
+            allowanceEndMonth: 48,
+        });
+
+        expect(result.months[47].overpayment).toBe(5000);
+        expect(result.months[48].overpayment).toBe(20_000);
+    });
+
+    it("keeps capping for the whole term when no end month is given", () => {
+        const result = amortise({
+            principal: LOAN,
+            termMonths: TERM,
+            segments: aibHighValue,
+            lumpSums: { 49: 20_000 },
+            allowance: { type: "flat", amount: 5000 },
+        });
+
+        expect(result.months[48].overpayment).toBe(5000);
+    });
+});
+
+describe("amortise with a ceiling on total overpayments", () => {
+    it("stops overpaying once the pot is spent", () => {
+        const result = amortise({
+            principal: LOAN,
+            termMonths: TERM,
+            segments: flatRate,
+            monthlyOverpayment: 1000,
+            maxTotalOverpayment: 2500,
+        });
+
+        expect(result.months[0].overpayment).toBe(1000);
+        expect(result.months[2].overpayment).toBe(500);
+        expect(result.months[3].overpayment).toBe(0);
+        expect(result.totalOverpaid).toBe(2500);
     });
 });

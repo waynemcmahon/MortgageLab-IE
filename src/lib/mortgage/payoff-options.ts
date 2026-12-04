@@ -251,6 +251,7 @@ export function compareDepositStrategies(params: {
     termMonths: number;
     segments: BaseLoan["segments"];
     allowance?: BaseLoan["allowance"];
+    allowanceEndMonth?: number;
     cashAvailable: number;
     closingCosts: number;
     minimumBuffer: number;
@@ -265,6 +266,7 @@ export function compareDepositStrategies(params: {
         termMonths,
         segments,
         allowance,
+        allowanceEndMonth,
         cashAvailable,
         closingCosts,
         minimumBuffer,
@@ -288,6 +290,7 @@ export function compareDepositStrategies(params: {
             termMonths,
             segments,
             allowance,
+            allowanceEndMonth,
             monthlyOverpayment,
             lumpSums:
                 lumpSumMonth !== undefined && strategy.lumpSum

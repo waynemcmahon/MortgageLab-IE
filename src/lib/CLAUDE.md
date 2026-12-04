@@ -55,7 +55,7 @@ Self-build mortgages have staged drawdowns. Key concepts:
 
 ### Scenario Analysis Modules
 
-Seven modules support whole-purchase analysis, driven by a scenario file
+Nine modules support whole-purchase analysis, driven by a scenario file
 (`schemas/scenario.ts`) rather than the simulate store. They are **unit-agnostic**:
 pass euros and you get euros back. Rates are percentages, so `3.6` means 3.6%.
 
@@ -68,6 +68,8 @@ pass euros and you get euros back. Rates are percentages, so `3.6` means 3.6%.
 | `payoff-options.ts`      | `compareOverpaymentLadder()`, `compareLumpSumTiming()`, `compareOverpaymentEffects()`, `compareDepositStrategies()`, `compareOverpaymentVsPension()` |
 | `equity.ts`              | `projectEquity()`, `projectTradeUpPosition()`, `projectPropertyValue()` |
 | `secondary-loan.ts`      | `summariseSimpleLoan()`, `projectCombinedOutgoings()`, `summariseUpgradeCost()` |
+| `reserve.ts`             | `compareReserveUses()`, `compareLumpSumsAtMonth()`, `calculateHoldingCost()`, `breakevenDepositRate()` |
+| `household-split.ts`     | `splitHouseholdCosts()`, `assessIncomeScenarios()` |
 
 Gotchas:
 
@@ -119,6 +121,23 @@ Gotchas:
 - `projectCombinedOutgoings()` attributes a step to a loan starting or
   finishing where it can, and otherwise to the mortgage payment changing. Pass
   `mortgagePaymentForMonth` from a real schedule so a rate change shows up.
+- Overpayment allowances come in two shapes. `flat` and `percentOfBalance` are
+  **yearly** and accumulate; `percentOfPayment` is **monthly** and does not, so
+  unused months buy nothing toward a lump sum. `data/lenders.json` records
+  BOI as payment-based (`fixed-10pct-monthly`) - check it before taking a
+  balance-based figure on trust, the two differ by two orders of magnitude.
+- Pass `allowanceEndMonth` (the end of the fix; `allowanceEndMonthFor()` in
+  `strategy.ts`) or the allowance caps the whole term. A lump sum the month
+  after a fix ends is free, and modelling it as capped hides the main option.
+- `maxTotalOverpayment` models a fixed pot paid in as fast as permitted: offer
+  the whole pot every month and let the allowance decide what lands.
+- `compareReserveUses()` and `calculateHoldingCost()` measure different things.
+  The first is over the whole term, the second inside the fix only; the early
+  head start compounds, so the first gap is the larger.
+- `splitHouseholdCosts()` honours fixed contributions first and shares the
+  remainder by income. `assessIncomeScenarios()` returns both the arrangement
+  as agreed and a re-proportioned one, because a fixed contribution is what
+  breaks when the income behind it goes.
 - `projectTradeUpPosition()`'s `monthlySaving` and the overpayment comparisons
   draw on the **same budget**. A report that shows both without saying so
   implies the money can be spent twice.
@@ -171,7 +190,7 @@ Unit tests live in `__tests__/` directories alongside source files. Run with `bu
 
 | Directory             | What's tested                                            |
 |-----------------------|----------------------------------------------------------|
-| mortgage/__tests__/   | payments, aprc, breakeven, overpayments, simulation, running-costs, purchase-costs, overpayment-strategy, strategy, payoff-options, equity, secondary-loan |
+| mortgage/__tests__/   | payments, aprc, breakeven, overpayments, simulation, running-costs, purchase-costs, overpayment-strategy, strategy, payoff-options, equity, secondary-loan, reserve, household-split |
 | utils/__tests__/      | currency, date, term, fees, borrowing, cn, path          |
 | share/__tests__/      | URL compression (common, custom-rates, custom-perks)     |
 | stores/simulate/__tests__/ | simulate-compare validation and state                |

@@ -53,6 +53,15 @@ export function buildRateSegments(
     ];
 }
 
+/**
+ * The last month a product's overpayment allowance binds: the end of its fixed
+ * period. A product with no fixed period is not constrained by an end month.
+ */
+export function allowanceEndMonthFor(product: ProductLike): number | undefined {
+    const fixedMonths = (product.fixedTermYears ?? 0) * 12;
+    return fixedMonths > 0 ? fixedMonths : undefined;
+}
+
 export interface ProductCost {
     productId: string;
     lender: string;
@@ -88,6 +97,7 @@ export function calculateProductCost(params: {
         segments,
         monthlyOverpayment: params.monthlyOverpayment ?? 0,
         allowance: product.overpaymentAllowance,
+        allowanceEndMonth: allowanceEndMonthFor(product),
     });
 
     const totalRepayable = schedule.months.reduce(

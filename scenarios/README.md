@@ -61,7 +61,25 @@ All amounts are in **euros**. Rates are percentages, so `3.6` means 3.6%.
 | `greenUpgrade.phases`            | A phased works plan, costed gross and net of grants.                            |
 | `greenUpgrade.loan`              | A loan funding the works, shown alongside the mortgage as a combined outgoing.   |
 | `equity.monthlySaving`           | Cash saved alongside, which adds to the deposit on a trade-up.                   |
+| `property.contracted`            | Contracts signed and loan offer issued. Drops the sections that only matter while choosing a price or product. |
+| `property.holdback`              | Money the solicitor holds at closing and releases back. Counts toward the reserve. |
+| `borrowing.loanAmount`           | The loan as offered, when a loan offer fixes it. Overrides the LTV-derived figure. |
+| `products[].quotedMonthlyPayment` | The repayment on the loan offer. The report checks the model reproduces it.      |
+| `cash.emergencyFund`             | Set aside after closing and never counted as deployable.                         |
+| `runningCosts[].confirmed`       | From a policy or bill rather than estimated. Estimates are marked in the report. |
+| `payoff.balanceAtYears`          | Years at which to report the balance, capital repaid and interest paid.          |
+| `payoff.reserve`                 | A cash reserve and the ways to use it. `allowanceCandidates` runs it under each possible overpayment allowance when the real one is unconfirmed. |
+| `payoff.oneOffIncome`            | One-off income, taxed and put toward the mortgage.                               |
+| `household`                      | Who pays what, and income changes to test the arrangement against.               |
 | `equity`                         | House price growth rates and horizons, for equity and trade-up projections.     |
+
+### Unknowns
+
+Do not fill an unknown with a guess. For an unconfirmed overpayment allowance,
+set the product's own allowance to the stricter candidate and list the
+alternatives under `payoff.reserve.allowanceCandidates`; the report then shows
+what the answer is worth instead of assuming it. Put everything else that is
+unconfirmed in `openQuestions`.
 
 ### Ranges
 
@@ -72,8 +90,8 @@ rather than a single invented number.
 ## Section numbering
 
 Sections are numbered from what actually renders, so a scenario that omits
-`greenUpgrade` does not leave a gap. Sections 1 to 3 always render, which keeps
-the report's own cross-references valid.
+`greenUpgrade` does not leave a gap. Cross-references name a section rather
+than number it, since a contracted scenario drops several of the early ones.
 
 ## What the report answers
 
@@ -100,5 +118,9 @@ Add any of `payoff` or `equity` and the report gains further sections:
 - A capacity that steps up part-way through
 - A phased energy upgrade, its grants, and a loan running beside the mortgage
 - What a valuation below the agreed price costs in cash
+- The loan as offered: balances year by year, checked against the loan offer
+- A reserve: lump sum at the end of the fix, overpay during it, or spend it
+- One-off income after tax
+- The household split, as agreed and under changed incomes
 
 Leave them out and those sections are skipped.

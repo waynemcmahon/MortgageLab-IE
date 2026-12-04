@@ -5,8 +5,14 @@
         "label": "12 Example Terrace, Sampletown",
         "purchasePrice": 300000,
         "priceScenarios": [
-            { "label": "Mid", "price": 320000 },
-            { "label": "Upper", "price": 345000 }
+            {
+                "label": "Mid",
+                "price": 320000
+            },
+            {
+                "label": "Upper",
+                "price": 345000
+            }
         ],
         "valuations": [280000, 300000],
         "ber": "D1",
@@ -24,7 +30,8 @@
         "minimumBuffer": 12000,
         "monthlySavingCapacityLow": 800,
         "monthlySavingCapacityHigh": 1500,
-        "netMonthlyIncome": 5800
+        "netMonthlyIncome": 5800,
+        "emergencyFund": 4000
     },
     "closingCosts": [
         {
@@ -78,14 +85,16 @@
             "label": "Home insurance",
             "amount": 900,
             "frequency": "annual",
-            "category": "insurance"
+            "category": "insurance",
+            "confirmed": true
         },
         {
             "id": "life-cover",
             "label": "Mortgage protection",
             "amount": 30,
             "frequency": "monthly",
-            "category": "protection"
+            "category": "protection",
+            "confirmed": true
         },
         {
             "id": "lpt",
@@ -110,7 +119,10 @@
             "rate": 3.6,
             "followOnRate": 4.15,
             "fixedTermYears": 4,
-            "overpaymentAllowance": { "type": "flat", "amount": 5000 },
+            "overpaymentAllowance": {
+                "type": "flat",
+                "amount": 5000
+            },
             "available": true
         },
         {
@@ -118,7 +130,9 @@
             "lender": "Example Bank",
             "name": "Variable Rate",
             "rate": 4.15,
-            "overpaymentAllowance": { "type": "unlimited" },
+            "overpaymentAllowance": {
+                "type": "unlimited"
+            },
             "available": true
         }
     ],
@@ -138,5 +152,60 @@
     },
     "openQuestions": [
         "Confirm the lender's fee-free overpayment allowance in writing"
-    ]
+    ],
+    "payoff": {
+        "balanceAtYears": [1, 4, 5, 10],
+        "overpaymentLadder": [0, 100, 200],
+        "reserve": {
+            "amount": 15000,
+            "lumpSizes": [5000, 10000, 15000],
+            "upgradeSpends": [5000, 10000],
+            "allowanceCandidates": [
+                {
+                    "label": "10% of the repayment each month",
+                    "allowance": {
+                        "type": "percentOfPayment",
+                        "percent": 10,
+                        "minMonthly": 65
+                    }
+                },
+                {
+                    "label": "10% of the balance a year",
+                    "allowance": {
+                        "type": "percentOfBalance",
+                        "percent": 10
+                    }
+                }
+            ]
+        },
+        "oneOffIncome": {
+            "label": "a one-off bonus",
+            "grossAmounts": [2000, 5000],
+            "marginalTaxPercent": 48,
+            "atMonth": 18
+        }
+    },
+    "household": {
+        "members": [
+            {
+                "id": "first",
+                "label": "First earner",
+                "netMonthlyIncome": 3600
+            },
+            {
+                "id": "second",
+                "label": "Second earner",
+                "netMonthlyIncome": 2200,
+                "fixedContribution": 600
+            }
+        ],
+        "scenarios": [
+            {
+                "label": "Second earner stops working",
+                "incomes": {
+                    "second": 0
+                }
+            }
+        ]
+    }
 }

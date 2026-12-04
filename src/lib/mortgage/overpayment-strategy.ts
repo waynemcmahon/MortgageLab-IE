@@ -21,14 +21,18 @@ export interface RateSegment {
 }
 
 /**
- * Fee-free overpayment allowance per mortgage year.
- * - `flat`: a fixed euro amount (AIB's €5,000/year)
+ * Fee-free overpayment allowance.
+ * - `flat`: a fixed euro amount per mortgage year (AIB's €5,000/year)
  * - `percentOfBalance`: a share of the balance at the start of each year
+ * - `percentOfPayment`: a share of the scheduled monthly payment, each month,
+ *   with an optional floor (BOI's "10% of the repayment or €65, whichever is
+ *   greater"). Resets monthly, so it cannot be saved up for a lump sum.
  * - `unlimited`: no cap (variable rates)
  */
 export type OverpaymentAllowance =
     | { type: "flat"; amount: number }
     | { type: "percentOfBalance"; percent: number }
+    | { type: "percentOfPayment"; percent: number; minMonthly?: number }
     | { type: "unlimited" };
 
 /**
@@ -57,6 +61,17 @@ export interface AmortisationInput {
      * short-term loan finishing and freeing up its payment.
      */
     overpaymentSchedule?: Array<{ fromMonth: number; monthlyAmount: number }>;
+    /**
+     * Last month the allowance applies - normally the end of the fixed period.
+     * After it, overpayments are unconstrained: a fix that has ended carries no
+     * breakage fee, which is what makes a lump sum at the review free.
+     */
+    allowanceEndMonth?: number;
+    /**
+     * A ceiling on total overpayments across the whole schedule. Use it to
+     * model a fixed pot being paid in as fast as the allowance permits.
+     */
+    maxTotalOverpayment?: number;
     /** One-off overpayments keyed by 1-based month. */
     lumpSums?: Record<number, number>;
     allowance?: OverpaymentAllowance;
@@ -151,7 +166,26 @@ export function allowanceForYear(
             return allowance.amount;
         case "percentOfBalance":
             return (yearStartBalance * allowance.percent) / 100;
+        case "percentOfPayment":
+            // Monthly, not yearly: see `allowanceForMonth`.
+            return Number.POSITIVE_INFINITY;
     }
+}
+
+/**
+ * Fee-free allowance for a single month under a payment-based policy, or
+ * `undefined` for policies that are measured per year instead.
+ */
+export function allowanceForMonth(
+    allowance: OverpaymentAllowance | undefined,
+    scheduledPayment: number,
+): number | undefined {
+    if (allowance?.type !== "percentOfPayment") return undefined;
+
+    return Math.max(
+        (scheduledPayment * allowance.percent) / 100,
+        allowance.minMonthly ?? 0,
+    );
 }
 
 /**
@@ -168,6 +202,8 @@ export function amortise(input: AmortisationInput): AmortisationResult {
         overpaymentSchedule,
         lumpSums = {},
         allowance,
+        allowanceEndMonth,
+        maxTotalOverpayment,
         respectAllowance = true,
         effect = "reduceTerm",
     } = input;
@@ -240,11 +276,24 @@ export function amortise(input: AmortisationInput): AmortisationResult {
               : 0;
         let requested = recurring + (lumpSums[month] ?? 0);
         requested = Math.min(requested, Math.max(0, balance - principalPaid));
+        if (maxTotalOverpayment !== undefined) {
+            requested = Math.min(
+                requested,
+                Math.max(0, maxTotalOverpayment - totalOverpaid),
+            );
+        }
 
-        const remainingAllowance = Math.max(
-            0,
-            yearAllowance - yearAllowanceUsed,
-        );
+        // A payment-based allowance is measured month by month; the others
+        // accumulate against a yearly figure. Past the allowance's end month
+        // nothing binds.
+        const monthly = allowanceForMonth(allowance, payment);
+        const allowanceLapsed =
+            allowanceEndMonth !== undefined && month > allowanceEndMonth;
+        const remainingAllowance = allowanceLapsed
+            ? Number.POSITIVE_INFINITY
+            : monthly !== undefined
+              ? monthly
+              : Math.max(0, yearAllowance - yearAllowanceUsed);
         let overpayment = requested;
         let overAllowance = 0;
 
