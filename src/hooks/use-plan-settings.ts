@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from "react";
 import type { MortgageFacts } from "@/lib/plan/facts";
-import { defaultPlanSettings } from "@/lib/plan/settings";
+import { defaultPlanSettings, mergePlanSettings } from "@/lib/plan/settings";
 import type { PlanSettings } from "@/lib/schemas/plan";
 import type { Scenario } from "@/lib/schemas/scenario";
 import {
@@ -16,7 +16,7 @@ export interface PlanSettingsState {
     defaults: PlanSettings;
     /** True when no settings are stored, so the defaults are in force. */
     isDefault: boolean;
-    /** Merge changes into the stored settings. */
+    /** Merge changes into the stored settings; changes that would not validate are ignored. */
     update: (changes: Partial<PlanSettings>) => void;
     /** Go back to the scenario's defaults. */
     reset: () => void;
@@ -41,8 +41,10 @@ export function usePlanSettings(
     );
 
     const update = useCallback(
-        (changes: Partial<PlanSettings>) =>
-            savePlanSettings({ ...settings, ...changes }),
+        (changes: Partial<PlanSettings>) => {
+            const next = mergePlanSettings(settings, changes);
+            if (next) savePlanSettings(next);
+        },
         [settings],
     );
 

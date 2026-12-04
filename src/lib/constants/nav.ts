@@ -1,6 +1,10 @@
 /** The site's pages, in navigation order. Add a page here to put it in the header. */
 export const NAV_ITEMS = [
     { href: "/", label: "Overview" },
+    { href: "/payoff", label: "Pay it off" },
+    { href: "/refix", label: "The refix" },
+    { href: "/savings", label: "Spare money" },
+    { href: "/household", label: "Household" },
     { href: "/report", label: "Full report" },
 ] as const;
 

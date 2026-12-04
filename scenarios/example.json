@@ -149,7 +149,8 @@
         "switchingLegalCost": 1400,
         "switchingValuationCost": 185,
         "switcherCashback": 1500,
-        "switchTargetRate": 3.4
+        "switchTargetRate": 3.4,
+        "refixRates": [3.4, 3.9, 4.6]
     },
     "openQuestions": [
         "Confirm the lender's fee-free overpayment allowance in writing"
@@ -192,6 +193,16 @@
             "grossAmounts": [2000, 5000],
             "marginalTaxPercent": 48,
             "atMonth": 18
+        },
+        "pension": {
+            "marginalReliefPercent": 40,
+            "expectedReturnPercent": 5,
+            "years": 20
+        },
+        "investing": {
+            "monthlyAmount": 200,
+            "years": 20,
+            "returnsPercent": [3, 5, 7]
         }
     },
     "household": {

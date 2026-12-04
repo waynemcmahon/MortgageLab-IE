@@ -8,6 +8,18 @@ and shows:
   (lump sum at the refix, mortgage-free date, interest saved, whether the LTV
   target is reached, balance over time), the monthly cost of the house and
   what is still to confirm.
+- **Pay it off** (`/payoff`): the plan, live: what is saved during the fix,
+  the lump sum when it ends, overpayments after, the rate assumed. Results,
+  named strategies side by side on one budget, and what an extra €100 a month
+  does on each lever.
+- **The refix** (`/refix`): the day the fix ends: countdown, balance and loan
+  to value then, the LTV target (what it takes, how house prices change it,
+  and what it is worth on a rate you enter), the plan at each candidate rate,
+  and the lump sum as a shorter term or a lower payment.
+- **Spare money** (`/savings`): overpaying against a pension or a fund, the
+  cost of holding the lump-sum cash during the fix, and one-off income.
+- **Household** (`/household`): the monthly cost of the house, who pays what,
+  and what happens if an income changes.
 - **Full report** (`/report`): the long strategy report: what the loan costs,
   how fast overpayments clear it, what to do with a cash reserve, and how the
   household splits the bill.
@@ -36,6 +48,9 @@ bun install
 bun run dev                                # http://localhost:4321
 bun run scenario scenarios/example.json    # markdown report on the command line
 ```
+
+The plan's settings are kept in the browser and shared by every page: a
+change on one planner shows on the others and on the Overview.
 
 Every page asks you to unlock a published scenario or load a scenario file
 (`scenarios/example.json` works for a trial run); once it is in the browser
@@ -87,10 +102,12 @@ the scenario schema.
 
 | Path                     | What it holds                                         |
 | ------------------------ | ----------------------------------------------------- |
-| `src/pages/`             | `index.astro` (Overview), `report.astro`, `404.astro` |
+| `src/pages/`             | `index.astro` (Overview), the planners, `report.astro`, `404.astro` |
 | `src/components/ui/`     | The component kit                                     |
 | `src/components/scenario/` | The unlock gate, the report page and report view    |
 | `src/components/overview/` | The Overview page                                   |
+| `src/components/plan/`   | Parts shared by the Overview and the planners         |
+| `src/components/{payoff,refix,savings,household}/` | The planners                |
 | `src/lib/mortgage/`      | Amortisation, overpayment, payoff and cost modules    |
 | `src/lib/plan/`          | The plan engine: loan facts, today, plan simulation   |
 | `src/lib/scenario/`      | Report builder, markdown parser, loader, encryption   |

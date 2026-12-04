@@ -7,7 +7,7 @@ import {
     calculateClosingCosts,
     calculateReserve,
 } from "@/lib/mortgage/purchase-costs";
-import type { PlanSettings } from "@/lib/schemas/plan";
+import { type PlanSettings, PlanSettingsSchema } from "@/lib/schemas/plan";
 import type { Scenario } from "@/lib/schemas/scenario";
 import { allowanceIsNil, type MortgageFacts } from "./facts";
 
@@ -66,4 +66,37 @@ export function defaultPlanSettings(
         houseValue: { mode: "growth", annualPercent: 0 },
         targetLtvPercent: facts.switchingLtvPercent,
     };
+}
+
+/**
+ * Settings with `changes` merged in, or `undefined` when the result would not
+ * validate - a half-typed rate of 0, say. Stored settings that fail validation
+ * load as the defaults, so an invalid change must never be saved.
+ */
+export function mergePlanSettings(
+    settings: PlanSettings,
+    changes: Partial<PlanSettings>,
+): PlanSettings | undefined {
+    const parsed = PlanSettingsSchema.safeParse({ ...settings, ...changes });
+    return parsed.success ? parsed.data : undefined;
+}
+
+const same = (a: unknown, b: unknown): boolean =>
+    typeof a === "number" && typeof b === "number"
+        ? Math.abs(a - b) < 1e-6
+        : a !== null &&
+            b !== null &&
+            typeof a === "object" &&
+            typeof b === "object"
+          ? Object.keys({ ...a, ...b }).every((key) =>
+                same(
+                    (a as Record<string, unknown>)[key],
+                    (b as Record<string, unknown>)[key],
+                ),
+            )
+          : a === b;
+
+/** Whether two plans are the same plan, ignoring floating-point noise. */
+export function samePlanSettings(a: PlanSettings, b: PlanSettings): boolean {
+    return same(a, b);
 }

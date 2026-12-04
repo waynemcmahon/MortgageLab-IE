@@ -27,7 +27,10 @@ Pure and built on `amortise()`. "Today" is always a parameter.
 | `facts.ts`      | `getMortgageFacts(scenario)`, `loanInput(facts, rateAfterFix?)`, `getPositionToday(facts, today)`, `planStartMonth()`, `dateForMonth()`, `describeMonth()`, `monthlyHouseCost()`, `allowanceIsNil()`; shared with the report: `pickBaseProduct()`, `loanForPrice()`, `toProductLike()`, `describeAllowance()` |
 | `simulate.ts`   | `simulatePlan(facts, settings, today)`, `assessLtvTarget()`, `houseValueAt()` |
 | `strategies.ts` | `compareStrategies(facts, base, budget, today)`, `budgetFromSettings()` |
-| `settings.ts`   | `defaultPlanSettings(scenario, facts)`, `deployableReserve()` |
+| `settings.ts`   | `defaultPlanSettings(scenario, facts)`, `deployableReserve()`, `mergePlanSettings()` (validated merge), `samePlanSettings()` |
+| `sensitivity.ts`| `planSensitivity(facts, settings, today, step)`: +step a month saved, overpaid during or after the fix, against the plan |
+| `refix.ts`      | `refixTiming()`, `ltvTargetProgress()`, `ltvByHouseGrowth()`, `compareRefixRates()`, `compareLumpSumEffects()`, `ltvTargetWorth()` |
+| `spare-money.ts`| `compareSpareMoney()` (overpay vs pension vs fund), `reserveHoldingCost()`, `oneOffIncomeEffects()` |
 | `describe.ts`   | `describePlanSteps()`, `describeLtvTarget()`, `balanceChartPoints()` |
 | `dates.ts`      | `YearMonth`, `parseYearMonth()`, `addMonths()`, `formatYearMonth()`, `formatDuration()` |
 
@@ -51,6 +54,20 @@ Gotchas:
 - `rateAtTarget` replaces `rateAfterFix` when the plan reaches the LTV target
   at the refix. The baseline gets it only if it reaches the target unaided, so
   `interestSaved` includes the rate won. Switching costs are not modelled.
+- Everything in `sensitivity.ts`, `refix.ts` and `spare-money.ts` is a
+  variation on `simulatePlan()`, so its figures agree with the plan shown
+  elsewhere. Extra money is always put in: with a set `lumpSum`, the lever or
+  one-off income raises the lump sum too, or it would sit as cash and show
+  no effect.
+- `compareRefixRates()` turns `rateAtTarget` off, so each row is that rate as
+  the rate got; the plan itself may be using the target rate.
+- `ltvTargetWorth()` claims nothing without `rateAtTarget`. With it, it runs
+  the same target-reaching lump sum at both rates, so the saving is the rate
+  alone, not the extra money. The lump sum is rounded up to the euro so it
+  does not fall a cent short of the target.
+- Under `reduceTerm` a higher refix rate raises the repayment and overpayments
+  ride on top of it, so a higher rate can end the mortgage sooner while
+  costing more interest. The rate table says so when it happens.
 
 ### Scenario Analysis Modules
 
@@ -158,7 +175,7 @@ the report builder its own chunk.
 
 | File         | Key exports                                                        |
 | ------------ | ------------------------------------------------------------------ |
-| currency.ts  | `formatCurrency()`, `parseCurrency()`, `formatCurrencyShort()`, `formatCurrencyFromCents()`, `formatNumber()` |
+| currency.ts  | `formatCurrency()`, `parseCurrency()`, `formatCurrencyShort()`, `formatCurrencyFromCents()`, `formatNumber()`, `parseNumberInput()`/`formatNumberInput()` (planner fields) |
 | date.ts      | `SHORT_MONTH_NAMES`, `formatDateOnly()`, `formatShortMonthYear()`, `formatMonthYearShort()`, `formatMonthYear()`, `addMonthsToDateString()` |
 | fees.ts      | `calculateStampDuty()` (tiered Irish rates: 1%/2%/6%)              |
 | cn.ts        | `cn()` - Tailwind class merging for the UI kit                     |
@@ -181,7 +198,7 @@ Unit tests live in `__tests__/` directories alongside source files. Run with `bu
 | Directory             | What's tested                                            |
 |-----------------------|----------------------------------------------------------|
 | mortgage/__tests__/   | calculations, running-costs, purchase-costs, overpayment-strategy, strategy, payoff-options, equity, secondary-loan, reserve, household-split |
-| plan/__tests__/       | facts, dates, simulate, strategies, settings, describe (inline fixtures in `fixtures.ts`, plus `scenarios/example.json`) |
+| plan/__tests__/       | facts, dates, simulate, strategies, settings, describe, sensitivity, refix, spare-money (inline fixtures in `fixtures.ts`, plus `scenarios/example.json`) |
 | scenario/__tests__/   | crypto, markdown (driven by `scenarios/example.json`)    |
 | utils/__tests__/      | currency, date, fees, cn, path                           |
 | constants/__tests__/  | ber                                                      |

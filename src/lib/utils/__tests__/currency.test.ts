@@ -4,7 +4,9 @@ import {
     formatCurrencyFromCents,
     formatCurrencyInput,
     formatCurrencyShort,
+    formatNumberInput,
     parseCurrency,
+    parseNumberInput,
 } from "../currency";
 
 describe("formatCurrency", () => {
@@ -382,5 +384,35 @@ describe("formatCurrencyFromCents", () => {
                 "€1,234.56",
             );
         });
+    });
+});
+
+describe("parseNumberInput", () => {
+    it.each([
+        ["15000", 15000],
+        ["15,000", 15000],
+        ["€15,000", 15000],
+        [" 4.15 % ", 4.15],
+        ["0", 0],
+        [".5", 0.5],
+        ["12.", 12],
+    ])("reads %j as %d", (text, expected) => {
+        expect(parseNumberInput(text)).toBe(expected);
+    });
+
+    it.each(["", "€", "%", "1.2.3", "abc", "1e5"])("rejects %j", (text) => {
+        expect(parseNumberInput(text)).toBeUndefined();
+    });
+});
+
+describe("formatNumberInput", () => {
+    it("adds thousands separators and keeps up to two decimals", () => {
+        expect(formatNumberInput(15000)).toBe("15,000");
+        expect(formatNumberInput(4.15)).toBe("4.15");
+        expect(formatNumberInput(1234.5678)).toBe("1,234.57");
+    });
+
+    it("can round to whole numbers", () => {
+        expect(formatNumberInput(1234.5, 0)).toBe("1,235");
     });
 });

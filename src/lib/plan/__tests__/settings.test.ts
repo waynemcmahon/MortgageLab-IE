@@ -3,7 +3,13 @@ import { PlanSettingsSchema } from "@/lib/schemas/plan";
 import { type Scenario, ScenarioSchema } from "@/lib/schemas/scenario";
 import example from "../../../../scenarios/example.json";
 import { getMortgageFacts } from "../facts";
-import { defaultPlanSettings, deployableReserve } from "../settings";
+import {
+    defaultPlanSettings,
+    deployableReserve,
+    mergePlanSettings,
+    samePlanSettings,
+} from "../settings";
+import { nothingSettings } from "./fixtures";
 
 const scenario = (patch?: (raw: typeof example) => void): Scenario => {
     const raw = structuredClone(example);
@@ -114,5 +120,50 @@ describe("deployableReserve", () => {
         if (!facts) throw new Error("expected facts");
 
         expect(deployableReserve(s, facts)).toBe(0);
+    });
+});
+
+describe("mergePlanSettings", () => {
+    it("merges valid changes", () => {
+        expect(
+            mergePlanSettings(nothingSettings(), { monthlySaving: 250 }),
+        ).toEqual(nothingSettings({ monthlySaving: 250 }));
+    });
+
+    it.each([
+        ["a rate of 0", { rateAfterFix: 0 }],
+        ["a negative saving", { monthlySaving: -1 }],
+        ["a target over 100%", { targetLtvPercent: 120 }],
+        ["a house worth nothing", { houseValue: { mode: "value", value: 0 } }],
+    ] as const)("refuses %s rather than saving a plan that would not load", (_, changes) => {
+        expect(mergePlanSettings(nothingSettings(), changes)).toBeUndefined();
+    });
+});
+
+describe("samePlanSettings", () => {
+    it("ignores floating-point noise", () => {
+        expect(
+            samePlanSettings(
+                nothingSettings({ lumpSum: 1000 }),
+                nothingSettings({ lumpSum: 1000 + 1e-9 }),
+            ),
+        ).toBe(true);
+    });
+
+    it.each([
+        ["a different amount", { monthlySaving: 1 }],
+        ["a set lump sum of 0 against everything", { lumpSum: 0 }],
+        [
+            "a different house value",
+            { houseValue: { mode: "growth", annualPercent: 1 } },
+        ],
+        [
+            "a value instead of growth",
+            { houseValue: { mode: "value", value: 250_000 } },
+        ],
+    ] as const)("tells apart %s", (_, changes) => {
+        expect(
+            samePlanSettings(nothingSettings(), nothingSettings(changes)),
+        ).toBe(false);
     });
 });

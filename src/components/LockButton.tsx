@@ -19,8 +19,9 @@ export function LockButton() {
             title="Remove the figures from this browser"
             className="h-8"
         >
-            <Lock className="h-4 w-4" />
-            Lock
+            <Lock className="h-4 w-4" aria-hidden />
+            {/* Icon only where the header is tight with every page in it */}
+            <span className="md:max-lg:sr-only">Lock</span>
         </Button>
     );
 }

@@ -1,6 +1,8 @@
+import { CircleAlert, CircleCheck, Info } from "lucide-react";
 import type { ReactNode } from "react";
 import {
     Card,
+    CardAction,
     CardContent,
     CardDescription,
     CardHeader,
@@ -31,15 +33,17 @@ export function Stat({
     );
 }
 
-/** A titled card for one section of a page. */
+/** A titled card for one section of a page, with an optional link or button. */
 export function Section({
     title,
     description,
+    action,
     className,
     children,
 }: {
     title: string;
     description?: ReactNode;
+    action?: ReactNode;
     className?: string;
     children: ReactNode;
 }) {
@@ -47,7 +51,7 @@ export function Section({
     return (
         <Card
             role="region"
-            className={cn("gap-4", className)}
+            className={cn("min-w-0 gap-4", className)}
             aria-labelledby={id}
         >
             <CardHeader>
@@ -59,6 +63,7 @@ export function Section({
                 {description && (
                     <CardDescription>{description}</CardDescription>
                 )}
+                {action && <CardAction>{action}</CardAction>}
             </CardHeader>
             <CardContent>{children}</CardContent>
         </Card>
@@ -90,5 +95,76 @@ export function FactList({
                 </div>
             ))}
         </dl>
+    );
+}
+
+/** A page's title, a line on what it is for, and page-wide actions. */
+export function PageHeader({
+    title,
+    description,
+    actions,
+}: {
+    title: string;
+    description: ReactNode;
+    actions?: ReactNode;
+}) {
+    return (
+        <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+            <div className="max-w-2xl space-y-1">
+                <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
+                    {title}
+                </h1>
+                <p className="text-muted-foreground">{description}</p>
+            </div>
+            {actions && <div className="flex gap-2">{actions}</div>}
+        </header>
+    );
+}
+
+/** A sentence that matters, flagged as good news or as a warning. */
+export function Callout({
+    tone,
+    children,
+}: {
+    tone: "good" | "warning" | "info";
+    children: ReactNode;
+}) {
+    const Icon =
+        tone === "good" ? CircleCheck : tone === "warning" ? CircleAlert : Info;
+    return (
+        <p className="flex items-start gap-2 rounded-md border bg-muted/40 p-3 text-sm">
+            <Icon
+                aria-hidden
+                className={cn(
+                    "mt-0.5 size-4 shrink-0",
+                    tone === "good" && "text-primary",
+                    tone === "warning" && "text-destructive",
+                    tone === "info" && "text-muted-foreground",
+                )}
+            />
+            <span>{children}</span>
+        </p>
+    );
+}
+
+/** A short marker beside a heading or a figure: words, never colour alone. */
+export function Badge({
+    tone = "neutral",
+    children,
+}: {
+    tone?: "neutral" | "primary";
+    children: ReactNode;
+}) {
+    return (
+        <span
+            className={cn(
+                "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap",
+                tone === "primary"
+                    ? "border-primary/50 bg-primary/10 text-foreground"
+                    : "text-muted-foreground",
+            )}
+        >
+            {children}
+        </span>
     );
 }

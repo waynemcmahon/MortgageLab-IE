@@ -10,8 +10,9 @@ bun run scenario scenarios/my-house.local.json
 
 ## In the browser
 
-The site's Overview (`/`) shows the loan and the plan, and the same report is
-on `/report`. Load a scenario file on any page and it is read and stored in
+The site's Overview (`/`) shows the loan and the plan; the planners (`/payoff`,
+`/refix`, `/savings`, `/household`) change it and look at it from each side,
+and the same report is on `/report`. Load a scenario file on any page and it is read and stored in
 that browser only; nothing is uploaded.
 
 To have a scenario already there when the site is deployed, set two variables
@@ -68,7 +69,7 @@ All amounts are in **euros**. Rates are percentages, so `3.6` means 3.6%.
 | `borrowing.borrowingCap`         | The lender's hard limit. Above the price where this binds, every extra euro comes out of cash. |
 | `borrowing.switchingLtvPercent`  | The LTV a new lender needs before it will refinance you. The overpayment target. |
 | `borrowing.drawdownDate`         | `YYYY-MM`, the month the loan was drawn. Turns "year 4" into real dates and lets the Overview show the balance today. |
-| `assumptions.switchTargetRate`   | The rate assumed after the fix once the plan reaches the switching LTV, so reaching it is worth something in the plan. |
+| `assumptions.switchTargetRate`   | The rate assumed after the fix once the plan reaches the switching LTV, so reaching it is worth something in the plan. Leave it out if reaching the LTV would not change the rate: the site then claims no saving from it. |
 | `cash.minimumBuffer`             | Any plan that drops post-closing cash below this is reported as failed.         |
 | `products[].overpaymentAllowance` | Fee-free overpayment per year. Getting this wrong changes the whole strategy — confirm it with the lender in writing. |
 | `products[].available`           | Set `false` for lenders that have declined or won't lend on the property. They stay in the report as a reference point. |
@@ -81,7 +82,7 @@ All amounts are in **euros**. Rates are percentages, so `3.6` means 3.6%.
 | `payoff.pension`                 | Tax relief and expected return, for the overpay-or-pension comparison.          |
 | `payoff.steppedOverpayment`      | An overpayment that changes part-way — a second income arriving, say.           |
 | `borrowing.plannedLtvPercent`    | The LTV you are actually taking, when it is below the lender's limit. Sets the loan; `maxLtvPercent` stays the lender's limit for valuation maths. |
-| `assumptions.refixRates`         | Absolute rates to rerun the post-fix term at. Clearer than shocks when the candidates are known. |
+| `assumptions.refixRates`         | Absolute rates to rerun the post-fix term at. Clearer than shocks when the candidates are known. The refix page tabulates the plan at each. |
 | `greenUpgrade.phases`            | A phased works plan, costed gross and net of grants.                            |
 | `greenUpgrade.loan`              | A loan funding the works, shown alongside the mortgage as a combined outgoing.   |
 | `equity.monthlySaving`           | Cash saved alongside, which adds to the deposit on a trade-up.                   |
@@ -156,5 +157,10 @@ where the allowance lets money in), pay a lump sum when the fix ends, then
 overpay every month. It starts from the scenario (the reserve, the low end of
 `cash.monthlySavingCapacity*`, the first of `payoff.plans`, the follow-on and
 switch-target rates, `borrowing.switchingLtvPercent`) and is kept in the
-browser once changed. The house value at the refix defaults to the purchase
+browser once changed. Where the fix takes no overpayments (an allowance of
+`{ "type": "flat", "amount": 0 }`) the planners hide the overpayment during the
+fix and say why: everything saved waits for the lump sum. The Spare money page
+shows only the sections the scenario has data for (`payoff.pension`,
+`payoff.investing`, `payoff.reserve`, `payoff.oneOffIncome`), and the
+Household page needs `household`. The house value at the refix defaults to the purchase
 price with no growth; switching costs are not counted.

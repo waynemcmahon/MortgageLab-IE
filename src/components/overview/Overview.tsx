@@ -1,5 +1,8 @@
-import { CircleAlert, CircleCheck } from "lucide-react";
+import { ArrowRight, CircleAlert, CircleCheck } from "lucide-react";
 import { useMemo, useState } from "react";
+import { BalanceChart } from "@/components/plan/BalanceChart";
+import { HouseCostTable } from "@/components/plan/HouseCostTable";
+import { FactList, Section, Stat } from "@/components/plan/parts";
 import { useScenario } from "@/components/scenario/ScenarioGate";
 import { usePlanSettings } from "@/hooks/use-plan-settings";
 import { formatDuration } from "@/lib/plan/dates";
@@ -19,8 +22,19 @@ import {
 import { simulatePlan } from "@/lib/plan/simulate";
 import { euro, euroPrecise, percent } from "@/lib/scenario/format";
 import type { Scenario } from "@/lib/schemas/scenario";
-import { BalanceChart } from "./BalanceChart";
-import { FactList, Section, Stat } from "./parts";
+import { getPath } from "@/lib/utils/path";
+
+function PageLink({ href, children }: { href: string; children: string }) {
+    return (
+        <a
+            href={getPath(href)}
+            className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
+        >
+            {children}
+            <ArrowRight className="size-3.5" aria-hidden />
+        </a>
+    );
+}
 
 function NoMortgage({ label }: { label: string }) {
     return (
@@ -258,6 +272,7 @@ function Dashboard({
                             ? "The plan as the scenario sets it out."
                             : "The plan as saved in this browser."
                     }
+                    action={<PageLink href="/payoff">Change the plan</PageLink>}
                     className="lg:col-span-2"
                 >
                     <div className="space-y-6">
@@ -313,7 +328,13 @@ function Dashboard({
                                     {target.text}
                                     {plan.rateAfterFix !==
                                         settings.rateAfterFix &&
-                                        ` Assumed rate after the fix: ${percent(plan.rateAfterFix)} rather than ${percent(settings.rateAfterFix)}.`}
+                                        ` Assumed rate after the fix: ${percent(plan.rateAfterFix)} rather than ${percent(settings.rateAfterFix)}.`}{" "}
+                                    <a
+                                        href={getPath("/refix")}
+                                        className="font-medium text-primary underline-offset-2 hover:underline"
+                                    >
+                                        The refix
+                                    </a>
                                 </span>
                             </p>
                         )}
@@ -340,50 +361,7 @@ function Dashboard({
                                 : undefined
                         }
                     >
-                        <table className="w-full text-sm">
-                            <caption className="sr-only">
-                                Monthly cost of the house
-                            </caption>
-                            <tbody className="tabular-nums">
-                                <tr>
-                                    <th
-                                        scope="row"
-                                        className="py-1.5 text-left font-normal text-muted-foreground"
-                                    >
-                                        Mortgage repayment
-                                    </th>
-                                    <td className="py-1.5 text-right">
-                                        {euro(houseCost.payment)}
-                                    </td>
-                                </tr>
-                                {houseCost.lines.map((line) => (
-                                    <tr key={line.id} className="border-t">
-                                        <th
-                                            scope="row"
-                                            className="py-1.5 text-left font-normal text-muted-foreground"
-                                        >
-                                            {line.label}
-                                            {!line.confirmed && (
-                                                <span className="ml-2 rounded border border-dashed px-1.5 py-0.5 text-xs">
-                                                    estimate
-                                                </span>
-                                            )}
-                                        </th>
-                                        <td className="py-1.5 text-right">
-                                            {euro(line.monthly)}
-                                        </td>
-                                    </tr>
-                                ))}
-                                <tr className="border-t-2 font-semibold">
-                                    <th scope="row" className="py-2 text-left">
-                                        Each month
-                                    </th>
-                                    <td className="py-2 text-right">
-                                        {euro(houseCost.total)}
-                                    </td>
-                                </tr>
-                            </tbody>
-                        </table>
+                        <HouseCostTable cost={houseCost} />
                         {hasFix && plan.paymentAfterRefix > 0 && (
                             <p className="mt-3 text-xs text-muted-foreground">
                                 After the fix the repayment is{" "}

@@ -124,3 +124,28 @@ test.describe("With a scenario published", () => {
         expect(overflow).toBe(false);
     });
 });
+
+test.describe("The planners, published", () => {
+    for (const [path, title] of [
+        ["/payoff", "Pay it off"],
+        ["/refix", "The refix"],
+        ["/savings", "Spare money"],
+        ["/household", "Household"],
+    ]) {
+        test(`${title} stays locked until unlocked`, async ({ page }) => {
+            await page.goto(path);
+            await expect(
+                page.getByRole("heading", {
+                    level: 1,
+                    name: "Unlock your plan",
+                }),
+            ).toBeVisible();
+            await expect(page.getByText("Example Bank")).toHaveCount(0);
+
+            await unlock(page);
+            await expect(
+                page.getByRole("heading", { level: 1, name: title }),
+            ).toBeVisible();
+        });
+    }
+});

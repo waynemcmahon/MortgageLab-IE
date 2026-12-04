@@ -71,3 +71,21 @@ export function formatNumber(value: number, decimals = 0): string {
         maximumFractionDigits: decimals,
     }).format(value);
 }
+
+/**
+ * A number as typed into an amount or rate field: currency symbols, percent
+ * signs, spaces and thousands commas are ignored. `undefined` when nothing
+ * readable is there ("", "€", "1.2.3").
+ */
+export function parseNumberInput(text: string): number | undefined {
+    const cleaned = text.replace(/[€%,\s]/g, "");
+    if (!/^-?(\d+\.?\d*|\.\d+)$/.test(cleaned)) return undefined;
+    return Number.parseFloat(cleaned);
+}
+
+/** A number for an input field: thousands commas, up to `maxDecimals` places. */
+export function formatNumberInput(value: number, maxDecimals = 2): string {
+    return new Intl.NumberFormat(LOCALE, {
+        maximumFractionDigits: maxDecimals,
+    }).format(value);
+}
