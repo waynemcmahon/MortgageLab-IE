@@ -9,9 +9,11 @@ import "../styles/global.css";
 interface Props {
 	title?: string;
 	description?: string;
+	/** Keep the page out of search engines. */
+	noindex?: boolean;
 }
 
-const { title, description = SITE.description } = Astro.props;
+const { title, description = SITE.description, noindex = false } = Astro.props;
 const fullTitle = title ? `${title} | ${SITE.name}` : SITE.name;
 const canonicalURL = new URL(Astro.url.pathname, Astro.site);
 ---
@@ -22,6 +24,7 @@ const canonicalURL = new URL(Astro.url.pathname, Astro.site);
 		<meta charset="UTF-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
 		<meta name="description" content={description} />
+		{noindex && <meta name="robots" content="noindex, nofollow" />}
 		<link rel="canonical" href={canonicalURL} />
 		<link rel="icon" href={getPath("/favicon.ico")} sizes="48x48" />
 		<link rel="icon" href={getPath("/favicon.min.svg")} type="image/svg+xml" />

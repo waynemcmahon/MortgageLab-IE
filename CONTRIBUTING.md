@@ -84,6 +84,21 @@ bun run build
 | `bun run test:run`         | Run unit + integration tests     |
 | `bun run test:coverage`    | Run tests with coverage report   |
 | `bun run check`            | Lint + typecheck + tests         |
+| `bun run scenario <file>`  | Analyse a purchase scenario      |
+
+## Scenario Analysis
+
+`bun run scenario <file>` turns a purchase scenario into a strategy report:
+product costs, fix-length comparison under rate shocks, the overpayment needed
+to reach a switching LTV, cost of ownership including running costs, and the
+cash buffer.
+
+```bash
+bun run scenario scenarios/example.json
+```
+
+Scenario files hold real personal financial data, so `scenarios/*.local.json`
+and `scenarios/reports/` are gitignored. See `scenarios/README.md`.
 
 ## Testing
 
