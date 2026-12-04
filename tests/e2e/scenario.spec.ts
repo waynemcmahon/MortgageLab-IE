@@ -1,8 +1,19 @@
-import { expect, test } from "@playwright/test";
+import path from "node:path";
+import { expect, type Page, test } from "@playwright/test";
 
-test.describe("Scenario Page", () => {
+// The fictional example scenario. Real scenarios are never used in tests.
+const EXAMPLE = path.resolve(
+    import.meta.dirname,
+    "../../scenarios/example.json",
+);
+
+async function loadExample(page: Page) {
+    await page.locator('input[type="file"]').setInputFiles(EXAMPLE);
+}
+
+test.describe("Scenario report", () => {
     test.beforeEach(async ({ page }) => {
-        await page.goto("/scenario");
+        await page.goto("/");
     });
 
     test("offers to load a scenario and shows no report at first", async ({
@@ -23,8 +34,8 @@ test.describe("Scenario Page", () => {
         await expect(page.locator("#scenario-password")).toHaveCount(0);
     });
 
-    test("builds a report from the example scenario", async ({ page }) => {
-        await page.getByRole("button", { name: "Try the example" }).click();
+    test("builds a report from a loaded scenario file", async ({ page }) => {
+        await loadExample(page);
 
         await expect(
             page.getByRole("heading", { name: /The loan as offered/ }),
@@ -35,10 +46,21 @@ test.describe("Scenario Page", () => {
         expect(await page.locator("table").count()).toBeGreaterThan(5);
     });
 
+    test("keeps a loaded scenario across a reload", async ({ page }) => {
+        await loadExample(page);
+        await expect(page.locator("table").first()).toBeVisible();
+
+        await page.reload();
+
+        await expect(
+            page.getByRole("heading", { name: /The loan as offered/ }),
+        ).toBeVisible();
+    });
+
     test("reports a broken scenario instead of rendering it", async ({
         page,
     }) => {
-        await page.getByRole("button", { name: "Try the example" }).click();
+        await loadExample(page);
         await page.getByRole("button", { name: "Edit the figures" }).click();
         await page.getByLabel("Scenario JSON").fill('{ "label": "x" }');
         await page.getByRole("button", { name: "Update the report" }).click();
@@ -50,7 +72,7 @@ test.describe("Scenario Page", () => {
     });
 
     test("clears the scenario", async ({ page }) => {
-        await page.getByRole("button", { name: "Try the example" }).click();
+        await loadExample(page);
         await page.getByRole("button", { name: "Clear" }).click();
 
         await expect(page.locator("table")).toHaveCount(0);

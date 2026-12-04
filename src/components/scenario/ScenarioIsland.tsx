@@ -23,7 +23,6 @@ import {
     loadStoredScenario,
     saveStoredScenario,
 } from "@/lib/storage/scenario";
-import exampleScenario from "../../../scenarios/example.json";
 import { ReportView } from "./ReportView";
 
 function download(filename: string, content: string, type: string) {
@@ -174,23 +173,6 @@ export function ScenarioIsland({ encrypted = null }: ScenarioIslandProps) {
                                 ? "Load a different file"
                                 : "Load scenario file"}
                         </Button>
-                        {!text && (
-                            <Button
-                                variant="outline"
-                                onClick={() =>
-                                    apply(
-                                        JSON.stringify(
-                                            exampleScenario,
-                                            null,
-                                            2,
-                                        ),
-                                        false,
-                                    )
-                                }
-                            >
-                                Try the example
-                            </Button>
-                        )}
                         {text && (
                             <>
                                 <Button

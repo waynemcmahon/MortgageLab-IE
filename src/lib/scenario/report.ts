@@ -2,7 +2,7 @@
  * Build a mortgage strategy report, as markdown, from a scenario.
  *
  * Pure: no file or network access, so it runs the same in the CLI
- * (`bun run scenario`) and in the browser (the /scenario page). Scenarios
+ * (`bun run scenario`) and in the browser (the home page). Scenarios
  * carry real personal financial data - see scenarios/README.md.
  */
 

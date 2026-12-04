@@ -1,5 +1,5 @@
 /**
- * Persistence for the personal scenario shown on the /scenario page.
+ * Persistence for the personal scenario shown on the home page.
  *
  * The scenario holds real financial data, so it lives in this browser's
  * localStorage and nowhere else: it is never sent to a server, put in a URL or

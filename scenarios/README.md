@@ -10,7 +10,7 @@ bun run scenario scenarios/my-house.local.json
 
 ## In the browser
 
-The same report is available on the site at `/scenario`. Load a scenario file
+The same report is available on the site's home page (`/`). Load a scenario file
 there and it is read and stored in that browser only; nothing is uploaded.
 
 To have a scenario already there when the site is deployed, set two variables

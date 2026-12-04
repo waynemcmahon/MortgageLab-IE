@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { STORAGE_KEYS } from "../forms";
-import { getStoredTheme, saveTheme } from "../theme";
+import { getStoredTheme, saveTheme, THEME_STORAGE_KEY } from "../theme";
 
 // Mock localStorage
 const localStorageMock = (() => {
@@ -37,7 +36,7 @@ describe("theme storage", () => {
         });
 
         it("returns 'dark' when dark theme is stored", () => {
-            localStorageMock.store[STORAGE_KEYS.THEME] = "dark";
+            localStorageMock.store[THEME_STORAGE_KEY] = "dark";
 
             const result = getStoredTheme();
 
@@ -45,7 +44,7 @@ describe("theme storage", () => {
         });
 
         it("returns 'light' when light theme is stored", () => {
-            localStorageMock.store[STORAGE_KEYS.THEME] = "light";
+            localStorageMock.store[THEME_STORAGE_KEY] = "light";
 
             const result = getStoredTheme();
 
@@ -53,7 +52,7 @@ describe("theme storage", () => {
         });
 
         it("returns null for invalid stored values", () => {
-            localStorageMock.store[STORAGE_KEYS.THEME] = "invalid";
+            localStorageMock.store[THEME_STORAGE_KEY] = "invalid";
 
             const result = getStoredTheme();
 
@@ -61,7 +60,7 @@ describe("theme storage", () => {
         });
 
         it("returns null for empty string", () => {
-            localStorageMock.store[STORAGE_KEYS.THEME] = "";
+            localStorageMock.store[THEME_STORAGE_KEY] = "";
 
             const result = getStoredTheme();
 
@@ -69,7 +68,7 @@ describe("theme storage", () => {
         });
 
         it("returns null for 'system' (not a valid preference)", () => {
-            localStorageMock.store[STORAGE_KEYS.THEME] = "system";
+            localStorageMock.store[THEME_STORAGE_KEY] = "system";
 
             const result = getStoredTheme();
 
@@ -82,28 +81,28 @@ describe("theme storage", () => {
             saveTheme("dark");
 
             expect(localStorageMock.setItem).toHaveBeenCalledWith(
-                STORAGE_KEYS.THEME,
+                THEME_STORAGE_KEY,
                 "dark",
             );
-            expect(localStorageMock.store[STORAGE_KEYS.THEME]).toBe("dark");
+            expect(localStorageMock.store[THEME_STORAGE_KEY]).toBe("dark");
         });
 
         it("saves light theme to localStorage", () => {
             saveTheme("light");
 
             expect(localStorageMock.setItem).toHaveBeenCalledWith(
-                STORAGE_KEYS.THEME,
+                THEME_STORAGE_KEY,
                 "light",
             );
-            expect(localStorageMock.store[STORAGE_KEYS.THEME]).toBe("light");
+            expect(localStorageMock.store[THEME_STORAGE_KEY]).toBe("light");
         });
 
         it("overwrites existing theme", () => {
-            localStorageMock.store[STORAGE_KEYS.THEME] = "light";
+            localStorageMock.store[THEME_STORAGE_KEY] = "light";
 
             saveTheme("dark");
 
-            expect(localStorageMock.store[STORAGE_KEYS.THEME]).toBe("dark");
+            expect(localStorageMock.store[THEME_STORAGE_KEY]).toBe("dark");
         });
     });
 

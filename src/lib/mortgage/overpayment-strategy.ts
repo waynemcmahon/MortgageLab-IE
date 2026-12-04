@@ -2,10 +2,8 @@
  * Overpayment strategy modelling: how fast a given overpayment plan pays the
  * mortgage down, when it crosses an LTV threshold, and what it costs or saves.
  *
- * This is deliberately independent of the simulate store's `RatePeriod` model
- * so it can be driven from a plain scenario file or a script. For the full
- * in-app simulation (self-build, milestones, warnings) use
- * `mortgage/simulation.ts` instead.
+ * It has no store or UI dependency, so it can be driven from a plain scenario
+ * file or a script.
  *
  * Amounts are unit-agnostic: pass euros and you get euros back. Rates are
  * percentages (3.6 means 3.6%).
