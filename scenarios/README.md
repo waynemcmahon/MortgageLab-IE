@@ -10,8 +10,9 @@ bun run scenario scenarios/my-house.local.json
 
 ## In the browser
 
-The same report is available on the site's home page (`/`). Load a scenario file
-there and it is read and stored in that browser only; nothing is uploaded.
+The site's Overview (`/`) shows the loan and the plan, and the same report is
+on `/report`. Load a scenario file on any page and it is read and stored in
+that browser only; nothing is uploaded.
 
 To have a scenario already there when the site is deployed, set two variables
 in the **host's build environment** (for example the Vercel project settings),
@@ -66,12 +67,15 @@ All amounts are in **euros**. Rates are percentages, so `3.6` means 3.6%.
 | `property.priceScenarios`        | Extra prices to run the whole analysis against.                                 |
 | `borrowing.borrowingCap`         | The lender's hard limit. Above the price where this binds, every extra euro comes out of cash. |
 | `borrowing.switchingLtvPercent`  | The LTV a new lender needs before it will refinance you. The overpayment target. |
+| `borrowing.drawdownDate`         | `YYYY-MM`, the month the loan was drawn. Turns "year 4" into real dates and lets the Overview show the balance today. |
+| `assumptions.switchTargetRate`   | The rate assumed after the fix once the plan reaches the switching LTV, so reaching it is worth something in the plan. |
 | `cash.minimumBuffer`             | Any plan that drops post-closing cash below this is reported as failed.         |
 | `products[].overpaymentAllowance` | Fee-free overpayment per year. Getting this wrong changes the whole strategy — confirm it with the lender in writing. |
 | `products[].available`           | Set `false` for lenders that have declined or won't lend on the property. They stay in the report as a reference point. |
 | `postPurchaseWorks[].likelihood` | 0-1. Weights the expected-cost total; `1` counts as planned spend.               |
 | `runningCosts[].inflationRate`   | Per-item annual inflation. Energy usually deserves a higher rate than the default. |
 | `payoff.overpaymentLadder`       | Monthly overpayments to tabulate. Drives the pension comparison too.            |
+| `payoff.plans`                   | Whole payoff plans for the report. The first also seeds the site's plan: its monthly amounts during the fix (where the allowance lets anything in) and after it. |
 | `payoff.depositStrategies`       | Deposit sizes at one price — e.g. 80% LTV all-cash against 90% plus a later lump sum. |
 | `payoff.lumpSum`                 | One amount, tested at several points in the term, to price the cost of waiting. |
 | `payoff.pension`                 | Tax relief and expected return, for the overpay-or-pension comparison.          |
@@ -88,7 +92,7 @@ All amounts are in **euros**. Rates are percentages, so `3.6` means 3.6%.
 | `cash.emergencyFund`             | Set aside after closing and never counted as deployable.                         |
 | `runningCosts[].confirmed`       | From a policy or bill rather than estimated. Estimates are marked in the report. |
 | `payoff.balanceAtYears`          | Years at which to report the balance, capital repaid and interest paid.          |
-| `payoff.reserve`                 | A cash reserve and the ways to use it. `allowanceCandidates` runs it under each possible overpayment allowance when the real one is unconfirmed. |
+| `payoff.reserve`                 | A cash reserve and the ways to use it. `amount` is also the plan's starting reserve. `allowanceCandidates` runs it under each possible overpayment allowance when the real one is unconfirmed. |
 | `payoff.oneOffIncome`            | One-off income, taxed and put toward the mortgage.                               |
 | `household`                      | Who pays what, and income changes to test the arrangement against.               |
 | `equity`                         | House price growth rates and horizons, for equity and trade-up projections.     |
@@ -144,3 +148,13 @@ Add any of `payoff` or `equity` and the report gains further sections:
 - The household split, as agreed and under changed incomes
 
 Leave them out and those sections are skipped.
+
+## The plan on the site
+
+The Overview runs one plan for the household: save during the fix (or overpay,
+where the allowance lets money in), pay a lump sum when the fix ends, then
+overpay every month. It starts from the scenario (the reserve, the low end of
+`cash.monthlySavingCapacity*`, the first of `payoff.plans`, the follow-on and
+switch-target rates, `borrowing.switchingLtvPercent`) and is kept in the
+browser once changed. The house value at the refix defaults to the purchase
+price with no growth; switching costs are not counted.

@@ -1,9 +1,16 @@
 # Mortgage Plan
 
-A private planning tool for one house and one mortgage. It turns a scenario
+A private planning tool for one house and one mortgage. It reads a scenario
 file (the property, the loan as offered, cash, running costs and payoff plans)
-into a strategy report: what the loan costs, how fast overpayments clear it,
-what to do with a cash reserve, and how the household splits the bill.
+and shows:
+
+- **Overview** (`/`): the loan, where it stands today, the plan at a glance
+  (lump sum at the refix, mortgage-free date, interest saved, whether the LTV
+  target is reached, balance over time), the monthly cost of the house and
+  what is still to confirm.
+- **Full report** (`/report`): the long strategy report: what the loan costs,
+  how fast overpayments clear it, what to do with a cash reserve, and how the
+  household splits the bill.
 
 It is not a comparison site. There are no rates tables, lender listings or
 affordability calculators, and the site asks search engines not to index it.
@@ -30,8 +37,9 @@ bun run dev                                # http://localhost:4321
 bun run scenario scenarios/example.json    # markdown report on the command line
 ```
 
-The home page lets you unlock a published scenario or load a scenario file
-(`scenarios/example.json` works for a trial run). See
+Every page asks you to unlock a published scenario or load a scenario file
+(`scenarios/example.json` works for a trial run); once it is in the browser
+every page opens straight away, until you press Lock. See
 [`scenarios/README.md`](scenarios/README.md) for the scenario format and what
 the report answers.
 
@@ -79,18 +87,22 @@ the scenario schema.
 
 | Path                     | What it holds                                         |
 | ------------------------ | ----------------------------------------------------- |
-| `src/pages/`             | `index.astro` (the report) and `404.astro`            |
+| `src/pages/`             | `index.astro` (Overview), `report.astro`, `404.astro` |
 | `src/components/ui/`     | The component kit                                     |
-| `src/components/scenario/` | The unlock/load island and the report view          |
+| `src/components/scenario/` | The unlock gate, the report page and report view    |
+| `src/components/overview/` | The Overview page                                   |
 | `src/lib/mortgage/`      | Amortisation, overpayment, payoff and cost modules    |
+| `src/lib/plan/`          | The plan engine: loan facts, today, plan simulation   |
 | `src/lib/scenario/`      | Report builder, markdown parser, loader, encryption   |
-| `src/lib/schemas/`       | The scenario schema                                   |
+| `src/lib/schemas/`       | The scenario and plan-settings schemas                |
 | `scripts/scenario/`      | The command-line report                               |
 | `scenarios/`             | The example scenario and your gitignored local ones   |
 
 Unit tests live in `__tests__/` next to the source file, named
-`<source-file>.test.ts`. E2E tests live in `tests/e2e/` and run against
-`bun run preview`.
+`<source-file>.test.ts`. E2E tests live in `tests/e2e/`: run `bun run build`
+(with no scenario set) first; the Playwright config builds a second copy of
+the site with the example scenario published, for the `*.published.spec.ts`
+tests.
 
 ## Disclaimer
 

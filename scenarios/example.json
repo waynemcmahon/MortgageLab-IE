@@ -23,7 +23,8 @@
         "borrowingCap": 300000,
         "maxLtvPercent": 90,
         "termYearsOptions": [30, 35],
-        "switchingLtvPercent": 80
+        "switchingLtvPercent": 80,
+        "drawdownDate": "2026-10"
     },
     "cash": {
         "available": 55000,
@@ -156,6 +157,14 @@
     "payoff": {
         "balanceAtYears": [1, 4, 5, 10],
         "overpaymentLadder": [0, 100, 200],
+        "plans": [
+            {
+                "label": "Lump sum at the refix, then overpay",
+                "monthlyDuringFix": 0,
+                "lumpAtReview": 25000,
+                "monthlyAfterFix": 300
+            }
+        ],
         "reserve": {
             "amount": 15000,
             "lumpSizes": [5000, 10000, 15000],

@@ -7,13 +7,50 @@ Business logic layer. Components should be thin - move pure JS functions here.
 | Directory    | What goes here                                                           |
 | ------------ | ------------------------------------------------------------------------ |
 | mortgage/    | Financial math: amortisation, overpayment strategy, payoff options, reserve, running and purchase costs, equity, secondary loans, household split |
+| plan/        | The household's plan: loan facts, position today, plan simulation, strategies, wording |
 | scenario/    | Scenario report: builder, markdown parser, loader, encryption, formatting |
-| schemas/     | Zod validation schemas (source of truth for types) - `scenario.ts`       |
-| constants/   | Fixed config (BER ratings, site name, locale)                            |
-| storage/     | localStorage persistence (scenario, theme)                               |
+| schemas/     | Zod validation schemas (source of truth for types) - `scenario.ts`, `plan.ts` |
+| constants/   | Fixed config (BER ratings, site name, locale, nav)                       |
+| storage/     | localStorage persistence (scenario, plan settings, theme) and change events |
 | utils/       | Pure helpers (currency, date, stamp duty, class names, base path)        |
 
-React hooks live in `src/hooks/` (`useIsDesktop`, used by `ui/data-table`).
+React hooks live in `src/hooks/`: `useStoredValue` (a storage key, live across
+islands and tabs), `useStoredScenario`/`storeScenario`, `usePlanSettings`, and
+`useIsDesktop` (used by `ui/data-table`).
+
+### The Plan (`plan/`)
+
+Pure and built on `amortise()`. "Today" is always a parameter.
+
+| File            | Key exports |
+| --------------- | ----------- |
+| `facts.ts`      | `getMortgageFacts(scenario)`, `loanInput(facts, rateAfterFix?)`, `getPositionToday(facts, today)`, `planStartMonth()`, `dateForMonth()`, `describeMonth()`, `monthlyHouseCost()`, `allowanceIsNil()`; shared with the report: `pickBaseProduct()`, `loanForPrice()`, `toProductLike()`, `describeAllowance()` |
+| `simulate.ts`   | `simulatePlan(facts, settings, today)`, `assessLtvTarget()`, `houseValueAt()` |
+| `strategies.ts` | `compareStrategies(facts, base, budget, today)`, `budgetFromSettings()` |
+| `settings.ts`   | `defaultPlanSettings(scenario, facts)`, `deployableReserve()` |
+| `describe.ts`   | `describePlanSteps()`, `describeLtvTarget()`, `balanceChartPoints()` |
+| `dates.ts`      | `YearMonth`, `parseYearMonth()`, `addMonths()`, `formatYearMonth()`, `formatDuration()` |
+
+Gotchas:
+
+- Mortgage month N ends N calendar months after `drawdownDate`, so month 0 is
+  drawdown and a 4-year fix drawn in 2026-12 ends in 2030-12. Without a
+  drawdown date the plan starts at month 0 and dates read "year N".
+- `simulatePlan()` starts from today: months already repaid take no
+  overpayment, and savings accrue only over the fix still to run. Once the fix
+  has ended the lump sum lands now. A fix as long as the term counts as no fix.
+- The lump sum lands in the month after the fix (`refixMonth + 1`), as in the
+  report's payoff plans. "Balance after the lump sum" is the balance at the
+  end of the fix less the lump sum.
+- Overpayment during the fix is capped by the allowance; what it turns away
+  stays as cash and joins the default lump sum (`lumpSum: null`).
+- `lumpSumEffect: "reducePayment"` re-amortises the reduced balance over the
+  remaining term (as a new fix to the same end date would); monthly
+  overpayments after it still shorten the term. `amortise()`'s own `effect`
+  applies to every overpayment, so it is not used for this.
+- `rateAtTarget` replaces `rateAfterFix` when the plan reaches the LTV target
+  at the refix. The baseline gets it only if it reaches the target unaided, so
+  `interestSaved` includes the rate won. Switching costs are not modelled.
 
 ### Scenario Analysis Modules
 
@@ -109,11 +146,13 @@ Gotchas:
 ### Scenario Report (`scenario/`)
 
 `report.ts` builds the report as markdown and is pure, so the CLI
-(`scripts/scenario/analyse.ts`) and the home page share it. `markdown.ts`
+(`scripts/scenario/analyse.ts`) and the report page share it. `parse.ts`
+validates scenario JSON without building the report; `load.ts` does both.
+`published.ts` is build-time only (see root CLAUDE.md). `markdown.ts`
 parses that markdown into plain data for React to render - never to an HTML
 string, since scenario labels are user input. `crypto.ts` encrypts a published
 scenario at build time (see root CLAUDE.md). `astro.config.mjs` gives
-`lib/scenario/` its own chunk.
+the report builder its own chunk.
 
 ## Utils Overview
 
@@ -142,10 +181,11 @@ Unit tests live in `__tests__/` directories alongside source files. Run with `bu
 | Directory             | What's tested                                            |
 |-----------------------|----------------------------------------------------------|
 | mortgage/__tests__/   | calculations, running-costs, purchase-costs, overpayment-strategy, strategy, payoff-options, equity, secondary-loan, reserve, household-split |
+| plan/__tests__/       | facts, dates, simulate, strategies, settings, describe (inline fixtures in `fixtures.ts`, plus `scenarios/example.json`) |
 | scenario/__tests__/   | crypto, markdown (driven by `scenarios/example.json`)    |
 | utils/__tests__/      | currency, date, fees, cn, path                           |
 | constants/__tests__/  | ber                                                      |
-| storage/__tests__/    | theme                                                    |
+| storage/__tests__/    | theme, plan                                              |
 
 ### Testing Patterns
 
@@ -158,3 +198,4 @@ Unit tests live in `__tests__/` directories alongside source files. Run with `bu
 - `formatCurrencyInput()` strips decimals - "100.50" becomes "€10,050" (treats `.` as thousands separator)
 - `parseCurrency()` with multiple decimals stops at second decimal - "1.234.567" parses as 1.234
 - Browser-dependent functions (using `window.location`) require mocking or skip in unit tests
+- Plan settings in storage are `{ v, settings }`; bump `VERSION` in `storage/plan.ts` when `PlanSettingsSchema` changes shape, or validation quietly drops old settings to the defaults anyway

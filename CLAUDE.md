@@ -16,6 +16,7 @@ React components (src/components/) should be thin presentation layers. Extract p
 - Calculations → lib/mortgage/ or lib/utils/
 - Data transforms → lib/utils/
 - Report building → lib/scenario/
+- The plan (facts, simulation, strategies, wording) → lib/plan/
 
 ## Quick Reference
 
@@ -29,11 +30,17 @@ React components (src/components/) should be thin presentation layers. Extract p
 
 **Island pattern**: Astro pages (.astro) with React islands that hydrate client-side.
 
-**Single route**: `/` (`src/pages/index.astro`) renders `ScenarioIsland`, which unlocks a published scenario, loads a scenario file or the example, and renders the report. `404.astro` is the only other page.
+**Pages**: `/` (Overview, `components/overview/`) and `/report` (Full report, `components/scenario/ReportIsland.tsx`). The header nav is `NAV_ITEMS` in `lib/constants/nav.ts`; add a page there and it appears on desktop and in the mobile sheet. `404.astro` is the only other page.
+
+**One scenario, every page**: each page's island wraps its content in `ScenarioGate` (`components/scenario/ScenarioGate.tsx`), which shows the unlock card until a scenario is in `localStorage` and then provides it through `useScenario()` (`{ text, scenario, facts }`). Pages share state only through `localStorage`; `useStoredValue()` (`hooks/use-stored-value.ts`) follows a key across islands and tabs, because `lib/storage/*` raise a same-page event on every write (the browser's `storage` event only reaches other tabs). The gate renders nothing until hydration, as the server has no storage. Plan settings go through `usePlanSettings()` (`hooks/use-plan-settings.ts`). The header's Lock clears the scenario and the plan settings; storing a *different* scenario also drops the plan settings.
 
 **Not indexed**: every page is `noindex, nofollow` (set in `Layout.astro`), `public/robots.txt` disallows all, and there is no `site`, sitemap, canonical or Open Graph metadata. Keep it that way; do not reintroduce the upstream domain.
 
-**Published scenario**: `index.astro` reads `SCENARIO_JSON` and `SCENARIO_PASSWORD` from the build environment, validates the scenario, and encrypts it at build time (`lib/scenario/crypto.ts`). Only ciphertext reaches the page; with either variable missing nothing is published. After a build with a scenario set, the plaintext must not appear anywhere in `dist/`.
+**Published scenario**: `lib/scenario/published.ts` reads `SCENARIO_JSON` and `SCENARIO_PASSWORD` from the build environment, validates the scenario, and encrypts it once per build (the module instance is shared by every page, so all pages carry the same ciphertext). Pages call `getPublishedScenario()` in their frontmatter and pass the result to their island. Import it only from `.astro` frontmatter, never from a client component. Only ciphertext reaches a page; with either variable missing nothing is published. After a build with a scenario set, the plaintext must not appear anywhere in `dist/`.
+
+**Bundles**: `astro.config.mjs` puts the report builder (`lib/scenario/report|load|markdown.ts`) in its own `report` chunk so the Overview does not download it. Parse a scenario with `lib/scenario/parse.ts`, not `load.ts`, unless the page shows the report.
+
+**E2E builds**: Playwright runs two projects (`playwright.config.ts`): `plain` against `dist/` (build it first with no scenario set) and `published` (`*.published.spec.ts`) against `dist-e2e/`, which the config builds itself with `scenarios/example.json` encrypted under a test password.
 
 **UI kit**: `src/components/ui/` is a shadcn-style kit (`components.json`). Most of it is unused for now and kept for later features; do not delete parts of it because nothing imports them.
 
@@ -42,6 +49,7 @@ React components (src/components/) should be thin presentation layers. Extract p
 ## Key Directories
 
 - src/lib/ - Business logic (see @src/lib/CLAUDE.md)
-- src/components/scenario/ - `ScenarioIsland` (unlock/load) and `ReportView` (renders the report markdown as React)
+- src/components/scenario/ - `ScenarioGate` and `UnlockCard` (shared by every page), `ReportIsland` and `ReportView` (renders the report markdown as React)
+- src/components/overview/ - the Overview page
 - scenarios/ - Purchase scenarios (see @scenarios/README.md). **Never commit `*.local.json` or `reports/` - they hold real financial data.**
 - scripts/scenario/analyse.ts - `bun run scenario <file>`, the command-line report

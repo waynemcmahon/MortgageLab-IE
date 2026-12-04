@@ -68,8 +68,13 @@ import {
     buildRateSegments,
     calculateGreenUpgradePayback,
     calculateProductCost,
-    type ProductLike,
 } from "@/lib/mortgage/strategy";
+import {
+    describeAllowance,
+    loanForPrice,
+    pickBaseProduct,
+    toProductLike,
+} from "@/lib/plan/facts";
 import type { ProductScenario, Scenario } from "@/lib/schemas/scenario";
 import { euro, euroPrecise, euroRange, months, percent, table } from "./format";
 
@@ -85,37 +90,19 @@ interface PriceCase {
     capped: boolean;
 }
 
-function toProductLike(product: ProductScenario): ProductLike {
-    return {
-        id: product.id,
-        lender: product.lender,
-        name: product.name,
-        rate: product.rate,
-        followOnRate: product.followOnRate,
-        fixedTermYears: product.fixedTermYears,
-        overpaymentAllowance: product.overpaymentAllowance as
-            | OverpaymentAllowance
-            | undefined,
-    };
-}
-
 /** The last month the base product's overpayment allowance binds. */
 function fixEnd(product: ProductScenario): number | undefined {
     return allowanceEndMonthFor(toProductLike(product));
 }
 
 function buildPriceCases(scenario: Scenario): PriceCase[] {
-    const { maxLtvPercent, plannedLtvPercent, borrowingCap } =
-        scenario.borrowing;
-    const ltv = plannedLtvPercent ?? maxLtvPercent;
     const prices = [
         { label: "Current offer", price: scenario.property.purchasePrice },
         ...scenario.property.priceScenarios,
     ];
 
     return prices.map(({ label, price }) => {
-        const byLtv = scenario.borrowing.loanAmount ?? (price * ltv) / 100;
-        const loan = Math.min(byLtv, borrowingCap);
+        const { loan, capped } = loanForPrice(scenario.borrowing, price);
 
         return {
             label,
@@ -123,14 +110,9 @@ function buildPriceCases(scenario: Scenario): PriceCase[] {
             loan,
             ltv: (loan / price) * 100,
             deposit: price - loan,
-            capped: loan < byLtv - 0.5,
+            capped,
         };
     });
-}
-
-/** The product the rest of the report treats as the base case. */
-function pickBaseProduct(scenario: Scenario): ProductScenario | undefined {
-    return scenario.products.find((p) => p.available) ?? scenario.products[0];
 }
 
 function sectionCostOfBorrowing(
@@ -1961,30 +1943,6 @@ function sectionValuationShortfall(
     ]
         .filter((line, index, all) => line !== "" || all[index - 1] !== "")
         .join("\n");
-}
-
-function describeAllowance(
-    allowance: OverpaymentAllowance | undefined,
-): string {
-    if (!allowance) return "not specified";
-
-    switch (allowance.type) {
-        case "flat":
-            return allowance.amount === 0
-                ? "none"
-                : `${euro(allowance.amount)} per year (${euro(allowance.amount / 12)}/month)`;
-        case "percentOfBalance":
-            return `${allowance.percent}% of balance per year`;
-        case "percentOfPayment":
-            return (
-                `${allowance.percent}% of the monthly repayment` +
-                (allowance.minMonthly
-                    ? ` or ${euro(allowance.minMonthly)}, whichever is greater`
-                    : "")
-            );
-        case "unlimited":
-            return "unlimited";
-    }
 }
 
 function sectionLoanAsOffered(

@@ -1,4 +1,5 @@
-import { type Scenario, ScenarioSchema } from "@/lib/schemas/scenario";
+import type { Scenario } from "@/lib/schemas/scenario";
+import { parseScenario } from "./parse";
 import { buildReport } from "./report";
 
 export type ScenarioLoadResult =
@@ -12,34 +13,14 @@ export type ScenarioLoadResult =
  * by hand, and a misleading report is worse than a clear error.
  */
 export function loadScenario(text: string): ScenarioLoadResult {
-    let raw: unknown;
-    try {
-        raw = JSON.parse(text);
-    } catch (error) {
-        return {
-            ok: false,
-            errors: [
-                `Not valid JSON: ${error instanceof Error ? error.message : "could not be parsed"}`,
-            ],
-        };
-    }
-
-    const parsed = ScenarioSchema.safeParse(raw);
-    if (!parsed.success) {
-        return {
-            ok: false,
-            errors: parsed.error.issues.map(
-                (issue) =>
-                    `${issue.path.join(".") || "(root)"}: ${issue.message}`,
-            ),
-        };
-    }
+    const parsed = parseScenario(text);
+    if (!parsed.ok) return parsed;
 
     try {
         return {
             ok: true,
-            scenario: parsed.data,
-            report: buildReport(parsed.data),
+            scenario: parsed.scenario,
+            report: buildReport(parsed.scenario),
         };
     } catch (error) {
         return {

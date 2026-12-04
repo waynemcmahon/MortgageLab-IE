@@ -34,9 +34,13 @@ export default defineConfig({
                             }
                         }
 
-                        // Scenario report code
-                        if (id.includes("/lib/scenario/")) {
-                            return "scenario";
+                        // The report builder, which only the report page needs
+                        if (
+                            /\/lib\/scenario\/(report|load|markdown)\.ts$/.test(
+                                id,
+                            )
+                        ) {
+                            return "report";
                         }
 
                         // Core library

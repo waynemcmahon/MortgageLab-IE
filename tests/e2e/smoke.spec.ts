@@ -12,6 +12,17 @@ test.describe("Smoke Tests", () => {
         );
     });
 
+    test("the report page is kept out of search engines too", async ({
+        page,
+    }) => {
+        await page.goto("/report");
+        await expect(page).toHaveTitle(/Full report/);
+        await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
+            "content",
+            "noindex, nofollow",
+        );
+    });
+
     test("robots.txt disallows everything", async ({ request }) => {
         const response = await request.get("/robots.txt");
         expect(response.ok()).toBe(true);
