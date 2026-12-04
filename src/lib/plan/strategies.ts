@@ -5,6 +5,7 @@
 
 import type { PlanSettings } from "@/lib/schemas/plan";
 import { allowanceIsNil, type MortgageFacts } from "./facts";
+import { samePlanSettings } from "./settings";
 import { type PlanResult, simulatePlan } from "./simulate";
 
 /** The money each strategy may use. */
@@ -39,6 +40,28 @@ export interface StrategyComparison {
     bestId: StrategyId;
 }
 
+const CENT = 0.005;
+
+/**
+ * Two strategies are the same plan when their settings match, or when they
+ * use the money identically: the same lump sum paid in, the same cash kept,
+ * the same overpayments, and so the same payoff and interest. The second
+ * test catches settings that differ only in form, such as a reserve of 0
+ * paid in "in full" against a lump sum of 0.
+ */
+function samePlan(a: Strategy, b: Strategy): boolean {
+    if (samePlanSettings(a.settings, b.settings)) return true;
+    const x = a.result;
+    const y = b.result;
+    return (
+        x.payoffMonth === y.payoffMonth &&
+        Math.abs(x.totalInterest - y.totalInterest) < CENT &&
+        Math.abs(x.lumpSumApplied - y.lumpSumApplied) < CENT &&
+        Math.abs(x.cashAfterLump - y.cashAfterLump) < CENT &&
+        Math.abs(x.totalOverpaid - y.totalOverpaid) < CENT
+    );
+}
+
 /** The budget a plan's settings already spend. */
 export function budgetFromSettings(settings: PlanSettings): StrategyBudget {
     return {
@@ -56,7 +79,9 @@ export function budgetFromSettings(settings: PlanSettings): StrategyBudget {
  *
  * Paying in during the fix is offered only when the allowance lets something
  * in and some of the fix is left; the LTV-target variant only when a target
- * is set and reaching it leaves cash over.
+ * is set and reaching it leaves cash over. A strategy that comes out as the
+ * same plan as a simpler one before it (`samePlan()`) is left out, so no two
+ * cards show one plan; "Do nothing", first, always stays as the reference.
  */
 export function compareStrategies(
     facts: MortgageFacts,
@@ -118,6 +143,7 @@ export function compareStrategies(
             monthlyOverpaymentAfterFix: budget.monthlyAfterFix,
         },
     );
+    strategies.push(lumpThenOverpay);
 
     const fixLeft = lumpThenOverpay.result.savingMonths > 0;
     if (fixLeft && !allowanceIsNil(facts.allowance)) {
@@ -133,8 +159,6 @@ export function compareStrategies(
             ),
         );
     }
-
-    strategies.push(lumpThenOverpay);
 
     const target = lumpThenOverpay.result.ltvTarget;
     const cash = lumpThenOverpay.result.cashAtRefix;
@@ -153,9 +177,18 @@ export function compareStrategies(
         );
     }
 
-    const best = strategies.reduce((a, b) =>
+    // Strategies are listed simplest first, so a later one that turns out to
+    // be an earlier one under this budget is the one dropped.
+    const distinct = strategies.filter(
+        (strategy, i) =>
+            !strategies
+                .slice(0, i)
+                .some((earlier) => samePlan(earlier, strategy)),
+    );
+
+    const best = distinct.reduce((a, b) =>
         b.result.totalInterest < a.result.totalInterest - 0.5 ? b : a,
     );
 
-    return { strategies, bestId: best.id };
+    return { strategies: distinct, bestId: best.id };
 }

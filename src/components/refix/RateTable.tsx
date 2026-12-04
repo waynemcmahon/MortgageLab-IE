@@ -42,7 +42,7 @@ export function RateTable({
     return (
         <Section
             title="Rate at the refix"
-            description={`The plan as it stands at each rate the scenario lists, against the ${percent(settings.rateAfterFix)} assumed.`}
+            description={`The plan as it stands at each rate the scenario lists, compared with the ${percent(settings.rateAfterFix)} assumed.`}
         >
             <div className="space-y-3">
                 <div className="relative overflow-x-auto rounded-md border">
@@ -138,16 +138,17 @@ export function RateTable({
                 </div>
                 {higherEndsSooner && (
                     <p className="text-xs text-muted-foreground">
-                        A higher rate raises the repayment, and the overpayments
-                        ride on top of it, so the mortgage can end a little
-                        sooner while costing more interest.
+                        A higher rate raises the repayment while the
+                        overpayments stay the same, so at a higher rate the
+                        mortgage can end a little sooner yet cost more in
+                        interest.
                     </p>
                 )}
                 {targetRateInForce && (
                     <p className="text-xs text-muted-foreground">
-                        Each row is the rate actually got. The plan itself uses{" "}
-                        {percent(plan.result.rateAfterFix)}, the rate entered
-                        for reaching the LTV target.
+                        Each row shows the plan at that rate. The plan itself
+                        assumes {percent(plan.result.rateAfterFix)}, the rate
+                        entered for reaching the LTV target.
                     </p>
                 )}
             </div>

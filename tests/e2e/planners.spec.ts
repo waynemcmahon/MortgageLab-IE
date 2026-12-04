@@ -121,6 +121,38 @@ test.describe("The planners", () => {
         ).toBeVisible();
     });
 
+    test("with nothing overpaid after the fix, each strategy card is a different plan", async ({
+        page,
+    }) => {
+        await page.goto("/payoff");
+        await loadModifiedExample(page, (scenario) => {
+            scenario.products[0].overpaymentAllowance = {
+                type: "flat",
+                amount: 0,
+            };
+        });
+        await expect(heading(page, "Pay it off")).toBeVisible();
+        await field(page, "Overpaid each month after the fix").fill("0");
+
+        const cards = page
+            .getByRole("region", { name: "Ways to pay it off" })
+            .getByRole("listitem");
+        await expect(
+            cards.filter({ hasText: "Lump sum, then overpay" }),
+        ).toHaveCount(0);
+        const outcomes = await cards.evaluateAll((items) =>
+            items.map((item) =>
+                [...item.querySelectorAll("dd")]
+                    .slice(0, 2)
+                    .map((dd) => dd.textContent)
+                    .join(" | "),
+            ),
+        );
+        expect(outcomes.length).toBeGreaterThan(1);
+        expect(new Set(outcomes).size).toBe(outcomes.length);
+        await expect(cards.filter({ hasText: "Your plan" })).toHaveCount(1);
+    });
+
     test("the LTV target on the refix follows the lump sum and the house value", async ({
         page,
     }) => {

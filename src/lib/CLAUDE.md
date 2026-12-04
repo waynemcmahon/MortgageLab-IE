@@ -54,13 +54,18 @@ Gotchas:
 - `rateAtTarget` replaces `rateAfterFix` when the plan reaches the LTV target
   at the refix. The baseline gets it only if it reaches the target unaided, so
   `interestSaved` includes the rate won. Switching costs are not modelled.
+- `compareStrategies()` lists strategies simplest first and drops any that
+  comes out as the same plan as an earlier one (same settings, or the same
+  payoff, interest, lump sum, cash kept and overpayments), so with nothing to
+  overpay after the fix "Lump sum, then overpay" folds into "Save, then one
+  lump sum". "Do nothing" always stays.
 - Everything in `sensitivity.ts`, `refix.ts` and `spare-money.ts` is a
   variation on `simulatePlan()`, so its figures agree with the plan shown
   elsewhere. Extra money is always put in: with a set `lumpSum`, the lever or
   one-off income raises the lump sum too, or it would sit as cash and show
   no effect.
-- `compareRefixRates()` turns `rateAtTarget` off, so each row is that rate as
-  the rate got; the plan itself may be using the target rate.
+- `compareRefixRates()` turns `rateAtTarget` off, so each row is the plan at
+  that rate and nothing else; the plan itself may be using the target rate.
 - `ltvTargetWorth()` claims nothing without `rateAtTarget`. With it, it runs
   the same target-reaching lump sum at both rates, so the saving is the rate
   alone, not the extra money. The lump sum is rounded up to the euro so it

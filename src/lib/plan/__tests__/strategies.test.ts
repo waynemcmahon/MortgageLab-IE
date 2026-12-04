@@ -150,6 +150,117 @@ describe("compareStrategies", () => {
     });
 });
 
+describe("compareStrategies: no two strategies are the same plan", () => {
+    const ids = (
+        facts: Parameters<typeof compareStrategies>[0],
+        settings: Parameters<typeof compareStrategies>[1],
+        money: Parameters<typeof compareStrategies>[2],
+    ) =>
+        compareStrategies(facts, settings, money, TODAY).strategies.map(
+            (s) => s.id,
+        );
+
+    it("keeps every strategy when each uses the money differently", () => {
+        expect(
+            ids(
+                makeFacts({ allowance: { type: "unlimited" } }),
+                nothingSettings({ targetLtvPercent: 70 }),
+                budget,
+            ),
+        ).toEqual([
+            "nothing",
+            "reserve-lump",
+            "save-and-lump",
+            "lump-then-overpay",
+            "overpay-during-fix",
+            "target-then-overpay",
+        ]);
+    });
+
+    it("drops lump-then-overpay when nothing is overpaid after the fix", () => {
+        const { strategies, bestId } = compareStrategies(
+            makeFacts(),
+            nothingSettings(),
+            { ...budget, monthlyAfterFix: 0 },
+            TODAY,
+        );
+
+        expect(strategies.map((s) => s.id)).toEqual([
+            "nothing",
+            "reserve-lump",
+            "save-and-lump",
+        ]);
+        expect(bestId).toBe("save-and-lump");
+    });
+
+    it("drops save-and-lump when nothing is saved during the fix", () => {
+        expect(
+            ids(makeFacts(), nothingSettings(), {
+                ...budget,
+                monthlyDuringFix: 0,
+            }),
+        ).toEqual(["nothing", "reserve-lump", "lump-then-overpay"]);
+    });
+
+    it("drops the reserve lump sum when there is no reserve, keeping doing nothing", () => {
+        expect(
+            ids(makeFacts(), nothingSettings(), {
+                reserve: 0,
+                monthlyDuringFix: 0,
+                monthlyAfterFix: 300,
+            }),
+        ).toEqual(["nothing", "lump-then-overpay"]);
+        expect(
+            ids(makeFacts(), nothingSettings(), {
+                reserve: 0,
+                monthlyDuringFix: 0,
+                monthlyAfterFix: 0,
+            }),
+        ).toEqual(["nothing"]);
+    });
+
+    it("drops overpaying during the fix when there is nothing to overpay with", () => {
+        expect(
+            ids(
+                makeFacts({ allowance: { type: "unlimited" } }),
+                nothingSettings(),
+                { ...budget, monthlyDuringFix: 0 },
+            ),
+        ).toEqual(["nothing", "reserve-lump", "lump-then-overpay"]);
+    });
+
+    it("never returns two strategies with the same outcome, across budgets", () => {
+        const allowances = [
+            { type: "flat", amount: 0 },
+            { type: "flat", amount: 5_000 },
+            { type: "unlimited" },
+        ] as const;
+        for (const allowance of allowances)
+            for (const reserve of [0, 20_000])
+                for (const monthlyDuringFix of [0, 400])
+                    for (const monthlyAfterFix of [0, 300])
+                        for (const targetLtvPercent of [null, 70, 95]) {
+                            const { strategies, bestId } = compareStrategies(
+                                makeFacts({ allowance }),
+                                nothingSettings({ targetLtvPercent }),
+                                { reserve, monthlyDuringFix, monthlyAfterFix },
+                                TODAY,
+                            );
+                            expect(strategies[0].id).toBe("nothing");
+                            expect(
+                                strategies.some((s) => s.id === bestId),
+                            ).toBe(true);
+                            const outcomes = strategies.map(
+                                (s) =>
+                                    `${s.result.payoffMonth}|${s.result.totalInterest.toFixed(2)}|${s.result.cashAfterLump.toFixed(2)}`,
+                            );
+                            expect(new Set(outcomes).size).toBe(
+                                outcomes.length,
+                            );
+                        }
+    });
+});
+
 describe("budgetFromSettings", () => {
     it("adds saving and overpaying during the fix together", () => {
         expect(
