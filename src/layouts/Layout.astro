@@ -9,13 +9,10 @@ import "../styles/global.css";
 interface Props {
 	title?: string;
 	description?: string;
-	/** Keep the page out of search engines. */
-	noindex?: boolean;
 }
 
-const { title, description = SITE.description, noindex = false } = Astro.props;
+const { title, description = SITE.description } = Astro.props;
 const fullTitle = title ? `${title} | ${SITE.name}` : SITE.name;
-const canonicalURL = new URL(Astro.url.pathname, Astro.site);
 ---
 
 <!doctype html>
@@ -24,30 +21,17 @@ const canonicalURL = new URL(Astro.url.pathname, Astro.site);
 		<meta charset="UTF-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
 		<meta name="description" content={description} />
-		{noindex && <meta name="robots" content="noindex, nofollow" />}
-		<link rel="canonical" href={canonicalURL} />
+		<!-- A private, single-household tool: never indexed (see also robots.txt) -->
+		<meta name="robots" content="noindex, nofollow" />
 		<link rel="icon" href={getPath("/favicon.ico")} sizes="48x48" />
 		<link rel="icon" href={getPath("/favicon.min.svg")} type="image/svg+xml" />
 		<link rel="icon" href={getPath("/favicon-192x192.png")} type="image/png" sizes="192x192" />
 		<link rel="icon" href={getPath("/favicon-512x512.png")} type="image/png" sizes="512x512" />
 		<link rel="apple-touch-icon" href={getPath("/apple-touch-icon.png")} />
-		<link rel="sitemap" href="/sitemap-index.xml" />
-
-		<!-- Open Graph / Social -->
-		<meta property="og:type" content="website" />
-		<meta property="og:url" content={canonicalURL} />
-		<meta property="og:title" content={fullTitle} />
-		<meta property="og:description" content={description} />
-		<meta property="og:site_name" content={SITE.name} />
-
-		<!-- Twitter -->
-		<meta name="twitter:card" content="summary" />
-		<meta name="twitter:title" content={fullTitle} />
-		<meta name="twitter:description" content={description} />
 
 		<title>{fullTitle}</title>
 		<script is:inline>
-			// Storage key: "theme" (sync with STORAGE_KEYS.THEME in src/lib/storage/forms.ts)
+			// Storage key: "theme" (sync with THEME_STORAGE_KEY in src/lib/storage/theme.ts)
 			const theme = localStorage.getItem("theme");
 			if (theme === "dark" || (!theme && window.matchMedia("(prefers-color-scheme: dark)").matches)) {
 				document.documentElement.classList.add("dark");

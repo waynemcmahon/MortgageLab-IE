@@ -36,3 +36,6 @@ data/rates/updates.txt
 # personal purchase scenarios and generated reports (see scenarios/README.md)
 scenarios/*.local.json
 scenarios/reports/
+
+# end-to-end build with the example scenario published (playwright.config.ts)
+dist-e2e/

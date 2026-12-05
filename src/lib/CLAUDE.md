@@ -6,58 +6,80 @@ Business logic layer. Components should be thin - move pure JS functions here.
 
 | Directory    | What goes here                                                           |
 | ------------ | ------------------------------------------------------------------------ |
-| utils/       | Pure helper functions (currency formatting, date transforms, borrowing calcs) |
-| mortgage/    | Financial math (payments, APRC, overpayments, breakeven, simulation, self-build, running costs, purchase costs, strategy) |
-| stores/      | Nanostores state management                                              |
-| schemas/     | Zod validation schemas (source of truth for types)                       |
-| constants/   | Business rules (Central Bank limits, BER ratings)                        |
-| data/        | Data fetching from JSON files                                            |
-| share/       | URL compression and shareable link generation (rates, borrowing, breakeven, simulate-compare, rates-history) |
-| storage/     | localStorage persistence                                                 |
-| hooks/       | React custom hooks (e.g., `useIsDesktop`)                                |
-| export/      | PDF/Excel/CSV export (lazy-loaded jsPDF, ExcelJS). Includes share URL in PDFs. |
+| mortgage/    | Financial math: amortisation, overpayment strategy, payoff options, reserve, running and purchase costs, equity, secondary loans, household split |
+| plan/        | The household's plan: loan facts, position today, plan simulation, strategies, wording |
+| scenario/    | Scenario report: builder, markdown parser, loader, encryption, formatting |
+| schemas/     | Zod validation schemas (source of truth for types) - `scenario.ts`, `plan.ts` |
+| constants/   | Fixed config (BER ratings, site name, locale, nav)                       |
+| storage/     | localStorage persistence (scenario, plan settings, theme) and change events |
+| utils/       | Pure helpers (currency, date, stamp duty, class names, base path)        |
 
-## Key Patterns
+React hooks live in `src/hooks/`: `useStoredValue` (a storage key, live across
+islands and tabs), `useStoredScenario`/`storeScenario`, `usePlanSettings`, and
+`useIsDesktop` (used by `ui/data-table`).
 
-### Nanostores Conventions
+### The Plan (`plan/`)
 
-- Prefix atoms with `$` (e.g., `$formValues`, `$rates`)
-- Computed stores derive from atoms: `$ltv = computed([$property, $mortgage], ...)`
-- Actions are plain functions that call `.set()` on atoms
+Pure and built on `amortise()`. "Today" is always a parameter.
 
-### Currency Precision
+| File            | Key exports |
+| --------------- | ----------- |
+| `facts.ts`      | `getMortgageFacts(scenario)`, `loanInput(facts, rateAfterFix?)`, `getPositionToday(facts, today)`, `planStartMonth()`, `dateForMonth()`, `describeMonth()`, `monthlyHouseCost()`, `allowanceIsNil()`; shared with the report: `pickBaseProduct()`, `loanForPrice()`, `toProductLike()`, `describeAllowance()` |
+| `simulate.ts`   | `simulatePlan(facts, settings, today)`, `assessLtvTarget()`, `houseValueAt()` |
+| `strategies.ts` | `compareStrategies(facts, base, budget, today)`, `budgetFromSettings()` |
+| `settings.ts`   | `defaultPlanSettings(scenario, facts)`, `deployableReserve()`, `mergePlanSettings()` (validated merge), `samePlanSettings()` |
+| `sensitivity.ts`| `planSensitivity(facts, settings, today, step)`: +step a month saved, overpaid during or after the fix, against the plan |
+| `refix.ts`      | `refixTiming()`, `ltvTargetProgress()`, `ltvByHouseGrowth()`, `compareRefixRates()`, `compareLumpSumEffects()`, `ltvTargetWorth()` |
+| `spare-money.ts`| `compareSpareMoney()` (overpay vs pension vs fund), `reserveHoldingCost()`, `oneOffIncomeEffects()` |
+| `describe.ts`   | `describePlanSteps()`, `describeLtvTarget()`, `balanceChartPoints()` |
+| `dates.ts`      | `YearMonth`, `parseYearMonth()`, `addMonths()`, `formatYearMonth()`, `formatDuration()` |
 
-Currency stored in **cents** internally (×100) to avoid floating-point errors. Use `parseCurrency()` for parsing and `formatCurrency()` or `formatCurrencyFromCents()` for display. Chart components use cents-based formatters from `utils/chart.ts`.
+Gotchas:
 
-### Stack-Based Rate Periods (Simulate)
-
-Rate periods don't store startMonth. Position in array determines start:
-
-- Period 1 starts at month 1
-- Period 2 starts after period 1's duration
-- `durationMonths: 0` means "until end of mortgage"
-
-### Overpayment Policies
-
-Three types: percentage of balance, percentage of monthly payment, flat amount. Balance-based uses year-start balance, not current. Key functions in `mortgage/overpayments.ts`:
-
-- `calculateTotalOverpaymentAllowance()` - total allowance over a period (handles decreasing balance for balance-based policies)
-- `createOverpaymentMaps()` - split applied overpayments by type (one-time vs recurring)
-
-### Self-Build Simulation
-
-Self-build mortgages have staged drawdowns. Key concepts:
-
-- `SelfBuildConfig` in schemas/simulate.ts defines drawdown stages
-- Balance increases during construction as drawdowns occur
-- `constructionRepaymentType`: "interest_only" or "interest_and_capital"
-- "Maximize Overpayment" starts after final drawdown (avoids allowance issues on partial balance)
+- Mortgage month N ends N calendar months after `drawdownDate`, so month 0 is
+  drawdown and a 4-year fix drawn in 2026-12 ends in 2030-12. Without a
+  drawdown date the plan starts at month 0 and dates read "year N".
+- `simulatePlan()` starts from today: months already repaid take no
+  overpayment, and savings accrue only over the fix still to run. Once the fix
+  has ended the lump sum lands now. A fix as long as the term counts as no fix.
+- The lump sum lands in the month after the fix (`refixMonth + 1`), as in the
+  report's payoff plans. "Balance after the lump sum" is the balance at the
+  end of the fix less the lump sum.
+- Overpayment during the fix is capped by the allowance; what it turns away
+  stays as cash and joins the default lump sum (`lumpSum: null`).
+- `lumpSumEffect: "reducePayment"` re-amortises the reduced balance over the
+  remaining term (as a new fix to the same end date would); monthly
+  overpayments after it still shorten the term. `amortise()`'s own `effect`
+  applies to every overpayment, so it is not used for this.
+- `rateAtTarget` replaces `rateAfterFix` when the plan reaches the LTV target
+  at the refix. The baseline gets it only if it reaches the target unaided, so
+  `interestSaved` includes the rate won. Switching costs are not modelled.
+- `compareStrategies()` lists strategies simplest first and drops any that
+  comes out as the same plan as an earlier one (same settings, or the same
+  payoff, interest, lump sum, cash kept and overpayments), so with nothing to
+  overpay after the fix "Lump sum, then overpay" folds into "Save, then one
+  lump sum". "Do nothing" always stays.
+- Everything in `sensitivity.ts`, `refix.ts` and `spare-money.ts` is a
+  variation on `simulatePlan()`, so its figures agree with the plan shown
+  elsewhere. Extra money is always put in: with a set `lumpSum`, the lever or
+  one-off income raises the lump sum too, or it would sit as cash and show
+  no effect.
+- `compareRefixRates()` turns `rateAtTarget` off, so each row is the plan at
+  that rate and nothing else; the plan itself may be using the target rate.
+- `ltvTargetWorth()` claims nothing without `rateAtTarget`. With it, it runs
+  the same target-reaching lump sum at both rates, so the saving is the rate
+  alone, not the extra money. The lump sum is rounded up to the euro so it
+  does not fall a cent short of the target.
+- Under `reduceTerm` a higher refix rate raises the repayment and overpayments
+  ride on top of it, so a higher rate can end the mortgage sooner while
+  costing more interest. The rate table says so when it happens.
 
 ### Scenario Analysis Modules
 
 Nine modules support whole-purchase analysis, driven by a scenario file
-(`schemas/scenario.ts`) rather than the simulate store. They are **unit-agnostic**:
-pass euros and you get euros back. Rates are percentages, so `3.6` means 3.6%.
+(`schemas/scenario.ts`). They are **unit-agnostic**: pass euros and you get
+euros back. Rates are percentages, so `3.6` means 3.6%. `calculations.ts`
+holds the shared `calculateMonthlyPayment()`.
 
 | File                     | Key exports                                                                 |
 | ------------------------ | --------------------------------------------------------------------------- |
@@ -78,8 +100,8 @@ Gotchas:
   `totalOverAllowance` instead. A report that quotes the requested overpayment
   without checking what was actually applied will overstate the plan.
 - The allowance resets on **mortgage** years (12-month blocks from month 1), not
-  calendar years. `mortgage/overpayments.ts` uses calendar years - the two are
-  not interchangeable.
+  calendar years. (The upstream simulator's allowance code used calendar years;
+  do not port figures between the two models.)
 - `solveMonthlyOverpaymentForLtv()` treats `maxMonthlyOverpayment` as a hard
   budget ceiling when supplied, and reports `reachable: false` past it. Omit it
   and the solver grows its own bound until the target is met.
@@ -123,8 +145,9 @@ Gotchas:
   `mortgagePaymentForMonth` from a real schedule so a rate change shows up.
 - Overpayment allowances come in two shapes. `flat` and `percentOfBalance` are
   **yearly** and accumulate; `percentOfPayment` is **monthly** and does not, so
-  unused months buy nothing toward a lump sum. `data/lenders.json` records
-  BOI as payment-based (`fixed-10pct-monthly`) - check it before taking a
+  unused months buy nothing toward a lump sum. The upstream lender data
+  recorded BOI's fixed-rate allowance as payment-based (10% of the monthly
+  payment or €65, whichever is greater) - check the loan offer before taking a
   balance-based figure on trust, the two differ by two orders of magnitude.
 - Pass `allowanceEndMonth` (the end of the fix; `allowanceEndMonthFor()` in
   `strategy.ts`) or the allowance caps the whole term. A lump sum the month
@@ -145,75 +168,56 @@ Gotchas:
 ### Scenario Report (`scenario/`)
 
 `report.ts` builds the report as markdown and is pure, so the CLI
-(`scripts/scenario/analyse.ts`) and the `/scenario` page share it. `markdown.ts`
+(`scripts/scenario/analyse.ts`) and the report page share it. `parse.ts`
+validates scenario JSON without building the report; `load.ts` does both.
+`published.ts` is build-time only (see root CLAUDE.md). `markdown.ts`
 parses that markdown into plain data for React to render - never to an HTML
 string, since scenario labels are user input. `crypto.ts` encrypts a published
-scenario (see root CLAUDE.md). `astro.config.mjs` gives `lib/scenario/` its own
-chunk so other pages do not download the report code.
+scenario at build time (see root CLAUDE.md). `astro.config.mjs` gives
+the report builder its own chunk.
 
 ## Utils Overview
 
-Don't overlook these - they contain reusable logic:
-
 | File         | Key exports                                                        |
 | ------------ | ------------------------------------------------------------------ |
-| borrowing.ts | `calculateMaxTermByAge()`, `calculateMortgageMetrics()` (LTV/LTI)  |
-| chart.ts     | `formatChartCurrency()`, `formatChartCurrencyShort()`, `formatChartPercentage()`, `formatChartTerm()` (cents-based formatters for charts) |
-| currency.ts  | `formatCurrency()`, `parseCurrency()`, `formatCurrencyShort()`, `formatCurrencyFromCents()` |
-| date.ts      | `DATE_LOCALE`, `SHORT_MONTH_NAMES`, `formatShortMonthYear()`, `formatMonthYearShort()`, `formatMonthYear()`, `addMonthsToDateString()` |
+| currency.ts  | `formatCurrency()`, `parseCurrency()`, `formatCurrencyShort()`, `formatCurrencyFromCents()`, `formatNumber()`, `parseNumberInput()`/`formatNumberInput()` (planner fields) |
+| date.ts      | `SHORT_MONTH_NAMES`, `formatDateOnly()`, `formatShortMonthYear()`, `formatMonthYearShort()`, `formatMonthYear()`, `addMonthsToDateString()` |
 | fees.ts      | `calculateStampDuty()` (tiered Irish rates: 1%/2%/6%)              |
+| cn.ts        | `cn()` - Tailwind class merging for the UI kit                     |
 | path.ts      | `getPath()` - handles base path for dev vs production              |
 
-## Stores Overview
-
-| File                              | Purpose                                              |
-| --------------------------------- | ---------------------------------------------------- |
-| rates-form.ts                     | Form inputs (property, mortgage, term) → computed values (LTV, deposit) |
-| validation.ts                     | Form validity and error messages (all computed, no atoms) |
-| custom-rates.ts                   | User-created rates with localStorage persistence     |
-| custom-perks.ts                   | User-created perks with localStorage persistence     |
-| breakeven.ts                      | Rent vs Buy, Remortgage, and Cashback breakeven result state |
-| persistence.ts                    | Generic localStorage persistence utilities           |
-| simulate/simulate-state.ts        | Simulation inputs and rate periods                   |
-| simulate/simulate-calculations.ts | Computed stores (uses pure functions from mortgage/simulation.ts) |
-| simulate/simulate-chart.ts        | Chart display state (year range, view options)       |
-| simulate/simulate-compare.ts      | Compare state (selected IDs, display start date)     |
-| simulate/simulate-compare-calculations.ts | Computed comparison data and metrics        |
-| rates/rates-history.ts            | History data loading and query functions (reconstructRatesAtDate, getRateTimeSeries) |
-| rates/rates-history-filters.ts    | Filter state for history views (tabs, date range, lender selection) |
-| rates/rates-history-data.ts       | Computed history data for UI components              |
+`currency.ts` has cents-based helpers left over from upstream (which stored
+currency ×100). The scenario modules work in euros; do not mix the two.
 
 ## Adding New Logic
 
 1. **Pure calculation?** → mortgage/ or utils/
 2. **Data transformation?** → utils/
-3. **Reactive state?** → stores/
-4. **Validation schema?** → schemas/
-5. **Fixed config value?** → constants/
+3. **Validation schema?** → schemas/
+4. **Fixed config value?** → constants/
 
 ## Testing
 
 Unit tests live in `__tests__/` directories alongside source files. Run with `bun run test:unit`.
 
-### Test File Locations
-
 | Directory             | What's tested                                            |
 |-----------------------|----------------------------------------------------------|
-| mortgage/__tests__/   | payments, aprc, breakeven, overpayments, simulation, running-costs, purchase-costs, overpayment-strategy, strategy, payoff-options, equity, secondary-loan, reserve, household-split |
-| utils/__tests__/      | currency, date, term, fees, borrowing, cn, path          |
-| share/__tests__/      | URL compression (common, custom-rates, custom-perks)     |
-| stores/simulate/__tests__/ | simulate-compare validation and state                |
+| mortgage/__tests__/   | calculations, running-costs, purchase-costs, overpayment-strategy, strategy, payoff-options, equity, secondary-loan, reserve, household-split |
+| plan/__tests__/       | facts, dates, simulate, strategies, settings, describe, sensitivity, refix, spare-money (inline fixtures in `fixtures.ts`, plus `scenarios/example.json`) |
+| scenario/__tests__/   | crypto, markdown (driven by `scenarios/example.json`)    |
+| utils/__tests__/      | currency, date, fees, cn, path                           |
+| constants/__tests__/  | ber                                                      |
+| storage/__tests__/    | theme, plan                                              |
 
 ### Testing Patterns
 
-- **Roundtrip tests**: For compression functions, test compress → decompress preserves data
 - **Boundary tests**: Test edge values (0%, 100% LTV, min/max terms)
 - **Precision tests**: Financial calculations should use `toBeCloseTo()` for floating point
-- **Type preservation**: Verify booleans, nulls, numbers survive serialization
+- Fixtures use `scenarios/example.json` or inline fictional figures, never real data
 
 ### Gotchas
 
 - `formatCurrencyInput()` strips decimals - "100.50" becomes "€10,050" (treats `.` as thousands separator)
 - `parseCurrency()` with multiple decimals stops at second decimal - "1.234.567" parses as 1.234
-- Computed Nanostores (`computed()`) are harder to unit test without mocking the atom dependencies
 - Browser-dependent functions (using `window.location`) require mocking or skip in unit tests
+- Plan settings in storage are `{ v, settings }`; bump `VERSION` in `storage/plan.ts` when `PlanSettingsSchema` changes shape, or validation quietly drops old settings to the defaults anyway

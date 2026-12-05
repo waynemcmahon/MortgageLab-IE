@@ -1,0 +1,15 @@
+---
+import Layout from "@/layouts/Layout.astro";
+import { ReportIsland } from "@/components/scenario/ReportIsland";
+import { getPublishedScenario } from "@/lib/scenario/published";
+
+const encrypted = await getPublishedScenario();
+---
+
+<Layout title="Full report">
+	<div class="container mx-auto px-4 py-8">
+		<div class="max-w-5xl mx-auto">
+			<ReportIsland client:load encrypted={encrypted} />
+		</div>
+	</div>
+</Layout>

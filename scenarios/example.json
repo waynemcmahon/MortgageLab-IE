@@ -23,7 +23,8 @@
         "borrowingCap": 300000,
         "maxLtvPercent": 90,
         "termYearsOptions": [30, 35],
-        "switchingLtvPercent": 80
+        "switchingLtvPercent": 80,
+        "drawdownDate": "2026-10"
     },
     "cash": {
         "available": 55000,
@@ -148,7 +149,8 @@
         "switchingLegalCost": 1400,
         "switchingValuationCost": 185,
         "switcherCashback": 1500,
-        "switchTargetRate": 3.4
+        "switchTargetRate": 3.4,
+        "refixRates": [3.4, 3.9, 4.6]
     },
     "openQuestions": [
         "Confirm the lender's fee-free overpayment allowance in writing"
@@ -156,6 +158,14 @@
     "payoff": {
         "balanceAtYears": [1, 4, 5, 10],
         "overpaymentLadder": [0, 100, 200],
+        "plans": [
+            {
+                "label": "Lump sum at the refix, then overpay",
+                "monthlyDuringFix": 0,
+                "lumpAtReview": 25000,
+                "monthlyAfterFix": 300
+            }
+        ],
         "reserve": {
             "amount": 15000,
             "lumpSizes": [5000, 10000, 15000],
@@ -183,6 +193,16 @@
             "grossAmounts": [2000, 5000],
             "marginalTaxPercent": 48,
             "atMonth": 18
+        },
+        "pension": {
+            "marginalReliefPercent": 40,
+            "expectedReturnPercent": 5,
+            "years": 20
+        },
+        "investing": {
+            "monthlyAmount": 200,
+            "years": 20,
+            "returnsPercent": [3, 5, 7]
         }
     },
     "household": {

@@ -90,7 +90,7 @@ function BlockView({ block }: { block: Block }) {
             return <hr />;
         case "table":
             return (
-                <div className="overflow-x-auto rounded-md border">
+                <div className="relative overflow-x-auto rounded-md border">
                     <table className="w-full text-sm">
                         <thead className="bg-muted/50 text-left">
                             <tr>

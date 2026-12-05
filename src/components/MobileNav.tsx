@@ -1,61 +1,20 @@
-import {
-    ArrowRightLeft,
-    Building,
-    Calculator,
-    Coins,
-    Home,
-    LineChart,
-    Menu,
-    RefreshCcw,
-    Scale,
-    TrendingUp,
-} from "lucide-react";
+import { Menu } from "lucide-react";
 import { useState } from "react";
-import { NAV_ITEMS } from "@/lib/constants/site";
-import { cn } from "../lib/utils/cn";
-import { getPath } from "../lib/utils/path";
-import { Button } from "./ui/button";
+import { Button } from "@/components/ui/button";
 import {
     Sheet,
-    SheetClose,
     SheetContent,
+    SheetDescription,
     SheetHeader,
     SheetTitle,
     SheetTrigger,
-} from "./ui/sheet";
+} from "@/components/ui/sheet";
+import { isCurrentPage, NAV_ITEMS } from "@/lib/constants/nav";
+import { SITE } from "@/lib/constants/site";
+import { cn } from "@/lib/utils/cn";
+import { getPath } from "@/lib/utils/path";
 
-const iconMap = {
-    ArrowRightLeft,
-    Building,
-    Calculator,
-    Coins,
-    Home,
-    LineChart,
-    RefreshCcw,
-    Scale,
-    TrendingUp,
-} as const;
-
-interface MobileNavProps {
-    logoLight: string;
-    logoDark: string;
-    currentPath: string;
-}
-
-function isPathActive(currentPath: string, href: string): boolean {
-    const base = import.meta.env.BASE_URL.replace(/\/$/, "");
-    const normalizedPath = currentPath.replace(/\/$/, "");
-    const fullHref = `${base}${href}`.replace(/\/$/, "");
-    return (
-        normalizedPath === fullHref || normalizedPath.startsWith(`${fullHref}/`)
-    );
-}
-
-export function MobileNav({
-    logoLight,
-    logoDark,
-    currentPath,
-}: MobileNavProps) {
+export function MobileNav({ pathname }: { pathname: string }) {
     const [open, setOpen] = useState(false);
 
     return (
@@ -64,119 +23,42 @@ export function MobileNav({
                 <Button
                     variant="ghost"
                     size="icon"
-                    className="md:hidden h-8 w-8"
+                    className="h-8 w-8"
                     aria-label="Open menu"
                 >
-                    <Menu className="h-5 w-5" />
+                    <Menu className="h-4 w-4" />
                 </Button>
             </SheetTrigger>
-            <SheetContent side="left" className="w-[280px]">
+            <SheetContent side="right" className="w-64">
                 <SheetHeader>
-                    <SheetTitle>
-                        <img
-                            src={logoLight}
-                            alt="MortgageLab"
-                            className="h-8 w-auto dark:hidden"
-                        />
-                        <img
-                            src={logoDark}
-                            alt="MortgageLab"
-                            className="h-8 w-auto hidden dark:block"
-                        />
-                    </SheetTitle>
+                    <SheetTitle>{SITE.name}</SheetTitle>
+                    <SheetDescription className="sr-only">
+                        Pages
+                    </SheetDescription>
                 </SheetHeader>
-                <nav className="flex flex-col gap-1 px-2">
-                    {NAV_ITEMS.map((item) => {
-                        const Icon =
-                            "icon" in item
-                                ? iconMap[item.icon as keyof typeof iconMap]
-                                : null;
-
-                        return "children" in item ? (
-                            <div key={item.label} className="flex flex-col">
-                                <span className="px-3 py-2 text-sm font-medium text-foreground flex items-center gap-2">
-                                    {Icon && <Icon className="h-4 w-4" />}
-                                    {item.label}
-                                </span>
-                                <div className="flex flex-col pl-3">
-                                    {item.children.map((child) => {
-                                        const isActive = isPathActive(
-                                            currentPath,
-                                            child.href,
-                                        );
-                                        const ChildIcon =
-                                            "icon" in child
-                                                ? iconMap[
-                                                      child.icon as keyof typeof iconMap
-                                                  ]
-                                                : null;
-                                        return (
-                                            <SheetClose
-                                                asChild
-                                                key={child.href}
-                                            >
-                                                <a
-                                                    href={getPath(child.href)}
-                                                    className={cn(
-                                                        "px-3 py-2 text-sm rounded-md transition-colors flex items-center gap-2",
-                                                        isActive
-                                                            ? "text-foreground bg-accent/50 font-medium"
-                                                            : "text-muted-foreground hover:text-foreground hover:bg-accent",
-                                                    )}
-                                                >
-                                                    {ChildIcon && (
-                                                        <ChildIcon className="h-4 w-4" />
-                                                    )}
-                                                    {child.label}
-                                                </a>
-                                            </SheetClose>
-                                        );
-                                    })}
-                                </div>
-                            </div>
-                        ) : (
-                            <SheetClose asChild key={item.href}>
-                                <a
-                                    href={getPath(item.href)}
-                                    className={cn(
-                                        "px-3 py-2 text-sm rounded-md transition-colors flex items-center gap-2",
-                                        isPathActive(currentPath, item.href)
-                                            ? "text-foreground bg-accent/50 font-medium"
-                                            : "text-muted-foreground hover:text-foreground hover:bg-accent",
-                                    )}
-                                >
-                                    {Icon && <Icon className="h-4 w-4" />}
-                                    {item.label}
-                                </a>
-                            </SheetClose>
-                        );
-                    })}
-                    <SheetClose asChild>
-                        <a
-                            href={getPath("/glossary")}
-                            className={cn(
-                                "px-3 py-2 text-sm rounded-md transition-colors",
-                                isPathActive(currentPath, "/glossary")
-                                    ? "text-foreground bg-accent/50 font-medium"
-                                    : "text-muted-foreground hover:text-foreground hover:bg-accent",
-                            )}
-                        >
-                            Glossary
-                        </a>
-                    </SheetClose>
-                    <SheetClose asChild>
-                        <a
-                            href={getPath("/resources")}
-                            className={cn(
-                                "px-3 py-2 text-sm rounded-md transition-colors",
-                                isPathActive(currentPath, "/resources")
-                                    ? "text-foreground bg-accent/50 font-medium"
-                                    : "text-muted-foreground hover:text-foreground hover:bg-accent",
-                            )}
-                        >
-                            Resources
-                        </a>
-                    </SheetClose>
+                <nav aria-label="Pages" className="px-2">
+                    <ul className="space-y-1">
+                        {NAV_ITEMS.map((item) => {
+                            const current = isCurrentPage(item.href, pathname);
+                            return (
+                                <li key={item.href}>
+                                    <a
+                                        href={getPath(item.href)}
+                                        aria-current={
+                                            current ? "page" : undefined
+                                        }
+                                        className={cn(
+                                            "block rounded-md px-3 py-2 text-sm hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring",
+                                            current &&
+                                                "bg-accent font-medium text-foreground",
+                                        )}
+                                    >
+                                        {item.label}
+                                    </a>
+                                </li>
+                            );
+                        })}
+                    </ul>
                 </nav>
             </SheetContent>
         </Sheet>

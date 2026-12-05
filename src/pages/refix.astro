@@ -1,0 +1,15 @@
+---
+import Layout from "@/layouts/Layout.astro";
+import { RefixIsland } from "@/components/refix/RefixIsland";
+import { getPublishedScenario } from "@/lib/scenario/published";
+
+const encrypted = await getPublishedScenario();
+---
+
+<Layout title="The refix">
+	<div class="container mx-auto px-4 py-8">
+		<div class="max-w-5xl mx-auto">
+			<RefixIsland client:load encrypted={encrypted} />
+		</div>
+	</div>
+</Layout>

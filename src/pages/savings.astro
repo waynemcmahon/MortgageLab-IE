@@ -1,0 +1,15 @@
+---
+import Layout from "@/layouts/Layout.astro";
+import { SavingsIsland } from "@/components/savings/SavingsIsland";
+import { getPublishedScenario } from "@/lib/scenario/published";
+
+const encrypted = await getPublishedScenario();
+---
+
+<Layout title="Spare money">
+	<div class="container mx-auto px-4 py-8">
+		<div class="max-w-5xl mx-auto">
+			<SavingsIsland client:load encrypted={encrypted} />
+		</div>
+	</div>
+</Layout>

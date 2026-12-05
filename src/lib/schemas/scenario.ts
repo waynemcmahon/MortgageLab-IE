@@ -112,6 +112,15 @@ export const BorrowingSchema = z.object({
      * LTV target is being worked toward; the sections built on it are skipped.
      */
     switchingLtvPercent: z.number().min(1).max(100).nullable().default(80),
+    /**
+     * The month the loan was drawn down, as `YYYY-MM`. Mortgage month N is the
+     * Nth month after it, so a 4-year fix drawn in 2026-12 ends in 2030-12.
+     * Without it, dates are shown as years into the mortgage.
+     */
+    drawdownDate: z
+        .string()
+        .regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Expected YYYY-MM")
+        .optional(),
 });
 export type BorrowingScenario = z.infer<typeof BorrowingSchema>;
 
